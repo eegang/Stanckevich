@@ -1,0 +1,38 @@
+@startuml
+!pragma layout smetana
+skinparam dpi 180
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam rectangle {
+    BorderThickness 1.5
+}
+skinparam arrow {
+    Color #334155
+    FontColor #1E293B
+    FontSize 11
+}
+
+title Контекстная диаграмма ИС «Stankevich» (C4 Model — Level 1)
+
+rectangle "**Клиент**\n[Person: Оператор / Ответственный за оборудование]\n\nПодаёт заявки на ремонт и ТО станков,\nприкрепляет фото неисправностей,\nотслеживает ход выполнения работ" as Client #08427B;text:white;line:052E56
+
+rectangle "**Менеджер**\n[Person: Диспетчер службы ТОиР]\n\nКонтролирует заявки и статусы оборудования,\nназначает техников, ведёт внутренние заметки\nи анализирует статистику обслуживания" as Manager #08427B;text:white;line:052E56
+
+rectangle "**Техник**\n[Person: Инженер по ремонту и ТО]\n\nПринимает назначенные заявки в работу,\nпроводит диагностику и ремонт станков,\nобновляет статусы и оставляет комментарии" as Technician #08427B;text:white;line:052E56
+
+rectangle "**ИС «Stankevich»**\n[Software System]\n\nИнформационная система автоматизации учёта\nстаночного оборудования, управления заявками на ремонт,\nконтроля статусов ТО, уведомлений и аудита" as System #1168BD;text:white;line:0B4884
+
+rectangle "**Файловое хранилище**\n[External System]\n\nХранение фотофиксации поломок,\nсхем и технических документов станков" as Storage #64748B;text:white;line:475569
+
+rectangle "**Сервис уведомлений (Email / SMTP)**\n[External System]\n\nДоставка оповещений о новых заявках,\nназначении исполнителей и смене статусов" as Mail #64748B;text:white;line:475569
+
+Client -down-> System : Создаёт заявки на ТО/ремонт,\nзагружает фото, читает уведомления\n[HTTPS / Web UI]
+Manager -down-> System : Управляет заявками, назначает техников,\nпросматривает статистику и аудит\n[HTTPS / Web UI]
+Technician -down-> System : Обновляет статусы ремонта (IN_PROGRESS,\nPAUSED, DONE), комментирует ход работ\n[HTTPS / Web UI]
+
+System -down-> Storage : Сохранение и чтение\nфайлов вложений\n[File I/O / HTTP]
+System -down-> Mail : Отправка внешних\nоповещений участникам\n[SMTP]
+
+@enduml

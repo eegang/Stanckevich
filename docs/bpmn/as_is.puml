@@ -1,0 +1,71 @@
+@startuml
+skinparam dpi 180
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #475569
+skinparam ActivityDiamondBackgroundColor #FEF3C7
+skinparam ActivityDiamondBorderColor #D97706
+skinparam NoteBackgroundColor #FEE2E2
+skinparam NoteBorderColor #DC2626
+skinparam swimlaneTitleFontSize 13
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+
+title Бизнес-процесс учёта и обработки заявок на обслуживание станков (As-Is)
+
+|Клиент (Цех / Оператор станка)|
+start
+:Обнаружение неисправности станка\nили необходимости ТО;
+:Поиск данных станка\n(паспорт, серийный номер);
+:Передача заявки по телефону,\nэлектронной почте или в мессенджере;
+note right
+  **Узкое место 1:**
+  Нет единого шаблона заявки,
+  теряются фото и серийные номера
+end note
+
+|Менеджер (Диспетчер)|
+:Приём обращения и ручной перенос\nданных в таблицу Excel / журнал;
+note right
+  **Узкое место 2:**
+  Ручной ввод данных,
+  риск потери или дублирования
+end note
+:Опрос техников по телефону / в чате\nдля уточнения их текущей загрузки;
+note right
+  **Узкое место 3:**
+  Отсутствие актуальной картины
+  загруженности специалистов
+end note
+:Устная передача задачи технику\nи пересылка фотографий поломки;
+
+|Техник (Инженер по ремонту)|
+:Выезд к станку и первичная диагностика;
+if (Требуются запчасти или уточнение?) then (Да)
+  :Звонок менеджеру / клиенту,\nожидание согласования;
+  note right
+    **Узкое место 4:**
+    Коммуникация разрознена,
+    причины простоя не фиксируются
+  end note
+else (Нет)
+endif
+:Проведение ремонта или ТО станка;
+:Устное сообщение менеджеру\nо завершении работ;
+
+|Менеджер (Диспетчер)|
+:Ручное обновление статуса\nв таблице Excel;
+note right
+  **Узкое место 5:**
+  Нет истории изменений (аудита)
+  и автоматических уведомлений
+end note
+:Оповещение клиента по телефону\nо готовности станка;
+
+|Клиент (Цех / Оператор станка)|
+:Приёмка станка в эксплуатацию;
+stop
+@enduml

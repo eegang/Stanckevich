@@ -1,0 +1,52 @@
+@startuml
+!pragma layout smetana
+skinparam dpi 180
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam rectangle {
+    BorderThickness 1.5
+}
+skinparam database {
+    BackgroundColor #2E6295
+    BorderColor #1B3B5A
+    FontColor white
+}
+skinparam arrow {
+    Color #334155
+    FontColor #1E293B
+    FontSize 11
+}
+
+title Диаграмма контейнеров и компонентов ИС «Stankevich» (C4 Model — Level 2)
+
+rectangle "**Пользователи системы**\n[Клиент / Менеджер / Техник]\n\nРаботают с системой через веб-браузер" as Users #08427B;text:white;line:052E56
+
+package "Граница ИС «Stankevich» [Docker Compose Environment]" as Boundary #F8FAFC;line:64748B;line.dashed {
+
+    rectangle "**Web UI (Клиентское приложение)**\n[Container: React.js, React Router, Axios, HTML5/CSS3]\n\nОдностраничное приложение (SPA): авторизация,\nреестр заявок и станков с фильтрацией, карточка заявки,\nназначение техников, комментарии и уведомления" as Frontend #2563EB;text:white;line:1D4ED8
+
+    rectangle "**Backend API (Серверное приложение)**\n[Container: Java, Spring Boot, Maven]\n\nЕдиная точка входа REST API, бизнес-логика управления\nзаявками на ремонт и ТО станков, контроль переходов статусов" as Backend #1D4ED8;text:white;line:1E40AF
+
+    rectangle "**Модуль безопасности**\n[Component: Spring Security + JWT]\n\nАутентификация, проверка JWT-токенов,\nролевая авторизация (RBAC: Client, Manager, Technician)" as Security #DBEAFE;text:1E3A8A;line:3B82F6
+
+    rectangle "**Документация API**\n[Component: OpenAPI / Swagger UI]\n\nИнтерактивная спецификация и тестирование\nметодов REST API (/swagger-ui)" as Swagger #DBEAFE;text:1E3A8A;line:3B82F6
+
+    rectangle "**Слой доступа к данным**\n[Component: Spring Data JPA / Hibernate]\n\nORM-репозитории сущностей, транзакции,\nаудит изменений (AuditLog) и уведомления" as JPA #DBEAFE;text:1E3A8A;line:3B82F6
+
+    database "**База данных ИС «Stankevich»**\n[Container: PostgreSQL]\n\nХранение пользователей, справочника станков,\nзаявок на ремонт и ТО, комментариев,\nвложений, уведомлений и журнала аудита" as DB
+}
+
+rectangle "**Файловое хранилище**\n[External Volume / Storage]\n\nХранение прикреплённых фотографий\nи технической документации" as FileStore #64748B;text:white;line:475569
+
+Users -down-> Frontend : Работа с интерфейсом\n[HTTPS]
+Frontend -down-> Backend : Вызовы REST API\nс JWT-токеном в заголовке\n[JSON / HTTPS (Axios)]
+
+Backend -right-> Swagger : Публикация схем\n[OpenAPI 3.0]
+Backend -down-> Security : Проверка прав доступа\n[JWT Filter]
+Backend -down-> JPA : Вызов репозиториев\n[JPA Entities]
+JPA -down-> DB : Чтение и запись данных\n[JDBC / TCP :5432]
+Backend -down-> FileStore : Загрузка и выдача\nвложений к заявкам\n[File API]
+
+@enduml

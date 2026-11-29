@@ -1,0 +1,125 @@
+@startuml
+!pragma layout smetana
+skinparam dpi 180
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam linetype ortho
+skinparam class {
+    BackgroundColor #FFFFFF
+    BorderColor #334155
+    HeaderBackgroundColor #DBEAFE
+    FontColor #0F172A
+    BorderThickness 1.5
+}
+skinparam arrow {
+    Color #334155
+    FontColor #1E293B
+    FontSize 11
+}
+
+title ER-диаграмма базы данных ИС «Stankevich» (PostgreSQL, 3НФ)
+
+entity "users\n(Пользователи)" as users {
+    * **id** : UUID <<PK>>
+    --
+    * email : VARCHAR(255) <<UNIQUE>>
+    * password_hash : VARCHAR(255)
+    * full_name : VARCHAR(150)
+    company_name : VARCHAR(150)
+    phone : VARCHAR(30)
+    * role : VARCHAR(20)
+    * is_active : BOOLEAN
+    * created_at : TIMESTAMP
+    * updated_at : TIMESTAMP
+}
+
+entity "machines\n(Станочное оборудование)" as machines {
+    * **id** : UUID <<PK>>
+    --
+    * **owner_id** : UUID <<FK>>
+    * serial_number : VARCHAR(100) <<UNIQUE>>
+    * machine_name : VARCHAR(150)
+    * machine_type : VARCHAR(100)
+    * created_at : TIMESTAMP
+}
+
+entity "repair_requests\n(Заявки на ремонт и ТО)" as requests {
+    * **id** : UUID <<PK>>
+    --
+    * **client_id** : UUID <<FK>>
+    * **machine_id** : UUID <<FK>>
+    **assigned_to** : UUID <<FK>>
+    * contact_person : VARCHAR(150)
+    * description : TEXT
+    * status : VARCHAR(20)
+    internal_notes : TEXT
+    * created_at : TIMESTAMP
+    * updated_at : TIMESTAMP
+}
+
+entity "comments\n(Комментарии)" as comments {
+    * **id** : UUID <<PK>>
+    --
+    * **request_id** : UUID <<FK>>
+    * **author_id** : UUID <<FK>>
+    * body : TEXT
+    * is_internal : BOOLEAN
+    * created_at : TIMESTAMP
+}
+
+entity "attachments\n(Вложения / Фото)" as attachments {
+    * **id** : UUID <<PK>>
+    --
+    * **request_id** : UUID <<FK>>
+    * file_name : VARCHAR(255)
+    * file_type : VARCHAR(100)
+    * file_size : INTEGER
+    * url : VARCHAR(500)
+    * created_at : TIMESTAMP
+}
+
+entity "audit_logs\n(Журнал аудита)" as audit_logs {
+    * **id** : UUID <<PK>>
+    --
+    * **request_id** : UUID <<FK>>
+    * **performed_by** : UUID <<FK>>
+    * action : VARCHAR(50)
+    old_status : VARCHAR(20)
+    new_status : VARCHAR(20)
+    old_value : TEXT
+    new_value : TEXT
+    comment : TEXT
+    * created_at : TIMESTAMP
+}
+
+entity "notifications\n(Уведомления)" as notifications {
+    * **id** : UUID <<PK>>
+    --
+    * **user_id** : UUID <<FK>>
+    **request_id** : UUID <<FK>>
+    * type : VARCHAR(30)
+    * title : VARCHAR(200)
+    * message : TEXT
+    * is_read : BOOLEAN
+    * created_at : TIMESTAMP
+}
+
+users ||--o{ machines : "владеет\n(owner_id)"
+users ||--o{ requests : "создаёт\n(client_id)"
+users |o--o{ requests : "исполняет\n(assigned_to)"
+machines ||--o{ requests : "обслуживается в\n(machine_id)"
+
+requests ||--o{ comments : "содержит\n(request_id)"
+users ||--o{ comments : "пишет\n(author_id)"
+
+requests ||--o{ attachments : "включает файлы\n(request_id)"
+
+requests ||--o{ audit_logs : "логируется в\n(request_id)"
+users ||--o{ audit_logs : "выполняет действие\n(performed_by)"
+
+users ||--o{ notifications : "получает\n(user_id)"
+requests |o--o{ notifications : "генерирует\n(request_id)"
+
+@enduml
