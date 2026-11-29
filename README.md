@@ -1,17 +1,53 @@
-СТАНКЕВИЧ
-Описание
-СТАНКЕВИЧ — веб-система управления заявками на ремонт оборудования. Система позволяет клиентам создавать заявки с вложением фото, менеджерам — 
-назначать исполнителей и контролировать ход работ, а техникам — выполнять и закрывать задачи. Предусмотрены роли, уведомления, комментарии, история изменений (аудит) и фильтрация заявок.
+# Stankevich
 
-Команда
-Голощапов Егор Backend-разработчик
-Горошков Александр  Frontend-разработчик
-Петр Литвинцев Тестирование
+## Описание проекта
+**«Stankevich»** — информационная система для автоматизации учёта и управления станочным оборудованием предприятия, контроля его состояния, планирования технического обслуживания (ТО) и обработки заявок на ремонт.
 
-Трекер задач
-https://ru.yougile.com/team/da5e671618d7/Станкевич
+Система позволяет операторам и ответственным за оборудование (клиентам) регистрировать заявки на обслуживание и ремонт станков с прикреплением фотофиксации неисправностей, менеджерам — распределять задачи, назначать исполнителей и контролировать загрузку, а техникам — проводить диагностику, обновлять статусы ремонта (`NEW`, `IN_PROGRESS`, `PAUSED`, `DONE`) и вести историю работ. Предусмотрены ролевая модель доступа, система уведомлений, внутренние и публичные комментарии, журнал аудита изменений и фильтрация заявок.
 
-Технологический стек
-Backend: Java + Spring Boot + PostgreSQL + maven + PostgreSQL
+## Команда проекта
+- **Голощапов Егор** — Backend-разработчик, Архитектор
+- **Горшков Александр** — Frontend-разработчик, Руководитель проекта
 
-Frontend: React + Type Script + Tailwind CSS 4
+## Трекер задач
+- [YouGile — доска проекта «Stankevich»](https://ru.yougile.com/team/da5e671618d7/)
+
+## Технологический стек
+- **Backend:** Java, Spring Boot, Spring Security + JWT, Spring Data JPA, Maven, OpenAPI / Swagger UI
+- **СУБД:** PostgreSQL
+- **Frontend:** React.js, React Router, Axios, HTML5, CSS3
+- **Инфраструктура:** Docker, Docker Compose
+
+## Архитектура системы
+Система построена по клиент-серверной архитектуре (**Модульный монолит + SPA**), развёртываемой в контейнерах Docker Compose:
+1. **Web UI (Frontend SPA)** на базе React.js обеспечивает работу пользователей в браузере и взаимодействует с сервером по протоколу HTTPS через REST API.
+2. **Backend API** на базе Spring Boot реализует бизнес-логику управления оборудованием и заявками, ролевую авторизацию (Spring Security + JWT), валидацию переходов статусов, журналирование аудита и рассылку уведомлений.
+3. **База данных PostgreSQL** хранит нормализованную до 3НФ модель данных (пользователи, станочное оборудование, заявки на ТО и ремонт, комментарии, вложения, уведомления, аудит).
+
+## Конфигурация и запуск проекта
+- **Frontend (React.js + Axios):** базовый URL сервера задаётся переменной окружения `VITE_API_URL` (по умолчанию `http://localhost:8080/api`); запуск в режиме разработки выполняется командой `npm run dev`.
+
+## Процесс командной разработки и релизы
+- **Модель ветвления:** GitHub Flow с защищённой веткой `main`, взаимным код-ревью через Pull Request и коммитами по стандарту Conventional Commits — [`docs/branching_model.md`](docs/branching_model.md)
+- **Схема процесса ветвления и релиза:** [`docs/git/branching_workflow.png`](docs/git/branching_workflow.png) (исходник: [`docs/git/branching_workflow.puml`](docs/git/branching_workflow.puml))
+- **Актуальный учебный релиз:** `v0.1.0` — журнал изменений в [`CHANGELOG.md`](CHANGELOG.md) (копия: [`docs/changelog.md`](docs/changelog.md))
+- **Ретроспектива релиза `v0.1.0`:** [`docs/retrospective.md`](docs/retrospective.md)
+
+## Проектная документация (`/docs`)
+
+### 1. Бизнес-процессы (BPMN / Swimlanes)
+- Текущий процесс (As-Is): [`docs/bpmn/as_is.png`](docs/bpmn/as_is.png) (исходник: [`docs/bpmn/as_is.puml`](docs/bpmn/as_is.puml))
+- Целевой процесс (To-Be): [`docs/bpmn/to_be.png`](docs/bpmn/to_be.png) (исходник: [`docs/bpmn/to_be.puml`](docs/bpmn/to_be.puml))
+
+### 2. Требования к системе
+- Функциональные требования: [`docs/requirements/functional.md`](docs/requirements/functional.md)
+- Нефункциональные требования (NFR): [`docs/requirements/non_functional.md`](docs/requirements/non_functional.md)
+
+### 3. Архитектура (C4 Model) и модель данных (3НФ)
+- Контекстная диаграмма (C4 Level 1): [`docs/architecture/context_diagram.png`](docs/architecture/context_diagram.png) (исходник: [`docs/architecture/context_diagram.puml`](docs/architecture/context_diagram.puml))
+- Диаграмма контейнеров и компонентов (C4 Level 2): [`docs/architecture/container_diagram.png`](docs/architecture/container_diagram.png) (исходник: [`docs/architecture/container_diagram.puml`](docs/architecture/container_diagram.puml))
+- ER-диаграмма базы данных (3НФ): [`docs/data/er_diagram.png`](docs/data/er_diagram.png) (исходник: [`docs/data/er_diagram.puml`](docs/data/er_diagram.puml))
+
+### 4. Журнал архитектурных решений (ADR)
+- ADR-001 — Выбор архитектурного стиля (Модульный монолит + SPA): [`docs/adr/001_architecture_style.md`](docs/adr/001_architecture_style.md)
+- ADR-002 — Выбор СУБД PostgreSQL и нормализация схемы до 3НФ: [`docs/adr/002_database_choice.md`](docs/adr/002_database_choice.md)
