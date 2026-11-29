@@ -26,6 +26,13 @@
 
 ## Конфигурация и запуск проекта
 - **Backend (Spring Boot):** конфигурация подключения к PostgreSQL и параметров JWT задаётся в `application.yml` (`SPRING_DATASOURCE_URL`, `JWT_SECRET`); проверка состояния сервиса доступна по эндпоинту `GET /api/health`.
+- **Frontend (React.js + Axios):** базовый URL сервера задаётся переменной окружения `VITE_API_URL` (по умолчанию `http://localhost:8080/api`); запуск в режиме разработки выполняется командой `npm run dev`.
+
+## Процесс командной разработки и релизы
+- **Модель ветвления:** GitHub Flow с защищённой веткой `main`, взаимным код-ревью через Pull Request и коммитами по стандарту Conventional Commits — [`docs/branching_model.md`](docs/branching_model.md)
+- **Схема процесса ветвления и релиза:** [`docs/git/branching_workflow.png`](docs/git/branching_workflow.png) (исходник: [`docs/git/branching_workflow.puml`](docs/git/branching_workflow.puml))
+- **Актуальный учебный релиз:** `v0.1.0` — журнал изменений в [`CHANGELOG.md`](CHANGELOG.md) (копия: [`docs/changelog.md`](docs/changelog.md))
+- **Ретроспектива релиза `v0.1.0`:** [`docs/retrospective.md`](docs/retrospective.md)
 
 ## Проектная документация (`/docs`)
 
