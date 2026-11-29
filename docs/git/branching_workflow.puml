@@ -1,0 +1,48 @@
+@startuml
+skinparam dpi 180
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam sequenceMessageAlign center
+skinparam ParticipantPadding 12
+skinparam BoxPadding 10
+
+title Модель ветвления GitHub Flow, ревью кода, разрешение конфликта и релиз v0.1.0
+
+participant "main\n(Защищена)" as Main #EFF6FF
+participant "feature/STA-4\n(Голощапов Е. А.)" as STA4 #DCFCE7
+participant "feature/STA-5\n(Горшков А. И.)" as STA5 #FEF3C7
+participant "GitHub PR\n& Code Review" as PR #F3E8FF
+participant "Release\nv0.1.0" as Rel #FFE4E6
+
+== Этап 1. Ветвление от защищённой ветки main ==
+Main -> STA4 : git checkout -b feature/STA-4-health-endpoint-config
+Main -> STA5 : git checkout -b feature/STA-5-api-client-setup
+
+== Этап 2. Параллельная разработка (Conventional Commits) ==
+STA4 -> STA4 : feat(#STA-4): add health-check endpoint & config
+STA4 -> STA4 : docs(#STA-4): add backend run guide to README.md
+STA5 -> STA5 : feat(#STA-5): configure Axios client with JWT interceptor
+STA5 -> STA5 : docs(#STA-5): add frontend run guide to README.md\n(пересечение строк в README.md)
+
+STA4 -> PR : git push -> Открыт PR #1 (YouGile #STA-4)
+STA5 -> PR : git push -> Открыт PR #2 (YouGile #STA-5)
+
+== Этап 3. Взаимное ревью, правки и разрешение конфликта ==
+PR -> STA4 : Ревью (Горшков А. И.): замечания по статусу БД в /api/health
+STA4 -> PR : fix(#STA-4): return db status in health response -> Approve
+PR -> Main : Слияние PR #1 в main (Merge Commit)
+
+PR -> STA5 : Ревью (Голощапов Е. А.): замечания по обработке 401\n+ выявлен конфликт слияния в README.md
+STA5 -> STA5 : fix(#STA-5): handle 401 refresh & logout
+Main -> STA5 : git fetch origin && git merge origin/main\n(ручное разрешение конфликта в README.md)
+STA5 -> PR : chore(#STA-5): resolve merge conflict in README.md -> Approve
+PR -> Main : Слияние PR #2 в main (Merge Commit)
+
+== Этап 4. Стабилизация и выпуск релиза ==
+Main -> Rel : Проверка стабильности + docs(#STA-5): update CHANGELOG.md
+Main -> Rel : git tag -a v0.1.0 -m "Release v0.1.0"
+Rel -> Rel : Оформление GitHub Release v0.1.0\nс прикреплением CHANGELOG.md
+
+@enduml
