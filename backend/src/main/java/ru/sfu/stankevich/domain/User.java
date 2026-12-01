@@ -6,17 +6,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-import ru.sfu.stankevich.domain.enums.Role;
-
 import java.time.Instant;
 import java.util.UUID;
+import ru.sfu.stankevich.domain.enums.Role;
 
 @Entity
 @Table(name = "users")
 public class User {
 
-    @Id
-    private UUID id;
+    @Id private UUID id;
 
     @Column(nullable = false, unique = true, length = 255)
     private String email;

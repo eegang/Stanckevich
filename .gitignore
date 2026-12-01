@@ -7,6 +7,7 @@
 # Frontend artifacts
 /frontend/node_modules
 /frontend/dist
+/frontend/coverage
 /frontend/vite.log
 /frontend/vite.err.log
 

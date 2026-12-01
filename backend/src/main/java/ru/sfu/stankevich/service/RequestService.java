@@ -1,5 +1,10 @@
 package ru.sfu.stankevich.service;
 
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -36,21 +41,15 @@ import ru.sfu.stankevich.web.dto.StatusStatsDto;
 import ru.sfu.stankevich.web.dto.UpdateRequestPayload;
 import ru.sfu.stankevich.web.dto.UpdateStatusPayload;
 
-import java.util.EnumMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-
 @Service
 public class RequestService {
 
-    private static final Map<String, String> SORT_WHITELIST = Map.of(
-            "created_at", "createdAt",
-            "updated_at", "updatedAt",
-            "status", "status",
-            "machine_name", "machine.machineName"
-    );
+    private static final Map<String, String> SORT_WHITELIST =
+            Map.of(
+                    "created_at", "createdAt",
+                    "updated_at", "updatedAt",
+                    "status", "status",
+                    "machine_name", "machine.machineName");
 
     private final RepairRequestRepository requestRepository;
     private final MachineRepository machineRepository;
@@ -73,8 +72,7 @@ public class RequestService {
             AccessPolicy accessPolicy,
             StatusTransitionPolicy statusTransitionPolicy,
             AuditService auditService,
-            NotificationService notificationService
-    ) {
+            NotificationService notificationService) {
         this.requestRepository = requestRepository;
         this.machineRepository = machineRepository;
         this.userRepository = userRepository;
@@ -97,8 +95,7 @@ public class RequestService {
             String order,
             UUID clientId,
             UUID assignedTo,
-            UserPrincipal currentUser
-    ) {
+            UserPrincipal currentUser) {
         String mappedSort = SORT_WHITELIST.get(sortField);
         if (mappedSort == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid sort field");
@@ -113,9 +110,9 @@ public class RequestService {
         }
 
         Pageable pageable = PageRequest.of(page - 1, limit, Sort.by(direction, mappedSort));
-        Specification<RepairRequest> spec = RepairRequestSpecifications.withFilters(
-                currentUser, status, search, clientId, assignedTo
-        );
+        Specification<RepairRequest> spec =
+                RepairRequestSpecifications.withFilters(
+                        currentUser, status, search, clientId, assignedTo);
         Page<RepairRequest> result = requestRepository.findAll(spec, pageable);
         List<RequestDto> items = result.getContent().stream().map(RequestDto::from).toList();
         long total = result.getTotalElements();
@@ -150,42 +147,55 @@ public class RequestService {
         return StatusStatsDto.fromMap(counts);
     }
 
+    /**
+     * Возвращает детальную карточку заявки с вложениями, комментариями и журналом аудита.
+     *
+     * @param id идентификатор заявки
+     * @param currentUser текущий пользователь (для клиента скрываются внутренние комментарии)
+     * @return детальное представление заявки
+     */
     @Transactional(readOnly = true)
     public RequestDetailDto getById(UUID id, UserPrincipal currentUser) {
-        RepairRequest request = requestRepository.findWithRelationsById(id)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        accessPolicy.checkCanView(currentUser, request);
+        RepairRequest request = loadAuthorizedRequest(id, currentUser);
 
-        List<AttachmentDto> attachments = attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(id)
-                .stream()
-                .map(AttachmentDto::from)
-                .toList();
+        List<AttachmentDto> attachments =
+                attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(id).stream()
+                        .map(AttachmentDto::from)
+                        .toList();
 
-        List<CommentDto> comments = (currentUser.role() == Role.CLIENT
-                ? commentRepository.findAllByRequestIdAndInternalFalseOrderByCreatedAtAsc(id)
-                : commentRepository.findAllByRequestIdOrderByCreatedAtAsc(id))
-                .stream()
-                .map(CommentDto::from)
-                .toList();
+        List<CommentDto> comments =
+                (currentUser.role() == Role.CLIENT
+                                ? commentRepository
+                                        .findAllByRequestIdAndInternalFalseOrderByCreatedAtAsc(id)
+                                : commentRepository.findAllByRequestIdOrderByCreatedAtAsc(id))
+                        .stream().map(CommentDto::from).toList();
 
-        List<AuditLogDto> auditLogs = auditLogRepository.findAllByRequestIdOrderByCreatedAtDesc(id)
-                .stream()
-                .map(AuditLogDto::from)
-                .toList();
+        List<AuditLogDto> auditLogs =
+                auditLogRepository.findAllByRequestIdOrderByCreatedAtDesc(id).stream()
+                        .map(AuditLogDto::from)
+                        .toList();
 
         return RequestDetailDto.from(request, attachments, comments, auditLogs);
     }
 
     @Transactional
     public RequestDto create(CreateRequestPayload payload, UserPrincipal currentUser) {
-        User client = userRepository.findById(currentUser.id())
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User not found or inactive"));
+        User client =
+                userRepository
+                        .findById(currentUser.id())
+                        .orElseThrow(
+                                () ->
+                                        new ApiException(
+                                                HttpStatus.UNAUTHORIZED,
+                                                "User not found or inactive"));
 
         String serial = trimToNull(payload.serialNumber());
         Machine machine;
         if (serial != null) {
-            machine = machineRepository.findByOwnerIdAndSerialNumber(client.getId(), serial)
-                    .orElseGet(() -> createMachine(client, payload, serial));
+            machine =
+                    machineRepository
+                            .findByOwnerIdAndSerialNumber(client.getId(), serial)
+                            .orElseGet(() -> createMachine(client, payload, serial));
         } else {
             machine = createMachine(client, payload, null);
         }
@@ -199,25 +209,27 @@ public class RequestService {
 
         RepairRequest saved = requestRepository.save(request);
 
-        String message = client.getFullName() + " created request '" + machine.getMachineName() + "'";
+        String message =
+                client.getFullName() + " created request '" + machine.getMachineName() + "'";
         for (User manager : userRepository.findAllByRoleAndActiveTrue(Role.MANAGER)) {
             notificationService.create(
-                    manager,
-                    NotificationType.REQUEST_CREATED,
-                    "New request",
-                    message,
-                    saved
-            );
+                    manager, NotificationType.REQUEST_CREATED, "New request", message, saved);
         }
 
         return RequestDto.from(saved);
     }
 
+    /**
+     * Частично обновляет заявку (статус через машину состояний, назначение техника, заметки).
+     *
+     * @param id идентификатор заявки
+     * @param payload изменяемые поля
+     * @param currentUser текущий пользователь (клиентам изменение запрещено)
+     * @return обновлённая заявка
+     */
     @Transactional
     public RequestDto patch(UUID id, UpdateRequestPayload payload, UserPrincipal currentUser) {
-        RepairRequest request = requestRepository.findWithRelationsById(id)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        accessPolicy.checkCanView(currentUser, request);
+        RepairRequest request = loadAuthorizedRequest(id, currentUser);
 
         if (currentUser.role() == Role.CLIENT) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Clients cannot update requests");
@@ -237,11 +249,18 @@ public class RequestService {
 
         if (payload.assignedTo() != null) {
             if (currentUser.role() != Role.MANAGER) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Only managers can assign technicians");
+                throw new ApiException(
+                        HttpStatus.FORBIDDEN, "Only managers can assign technicians");
             }
-            User technician = userRepository.findByIdAndRoleAndActiveTrue(payload.assignedTo(), Role.TECHNICIAN)
-                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Technician not found"));
-            UUID previousId = request.getAssignedTo() != null ? request.getAssignedTo().getId() : null;
+            User technician =
+                    userRepository
+                            .findByIdAndRoleAndActiveTrue(payload.assignedTo(), Role.TECHNICIAN)
+                            .orElseThrow(
+                                    () ->
+                                            new ApiException(
+                                                    HttpStatus.NOT_FOUND, "Technician not found"));
+            UUID previousId =
+                    request.getAssignedTo() != null ? request.getAssignedTo().getId() : null;
             oldValues.put("assigned_to", previousId != null ? previousId.toString() : null);
             newValues.put("assigned_to", technician.getId().toString());
             request.setAssignedTo(technician);
@@ -255,7 +274,8 @@ public class RequestService {
 
         RepairRequest saved = requestRepository.save(request);
         if (!newValues.isEmpty()) {
-            auditService.log(saved, actor, "request_updated", null, null, oldValues, newValues, null);
+            auditService.log(
+                    saved, actor, "request_updated", null, null, oldValues, newValues, null);
         }
         return RequestDto.from(saved);
     }
@@ -266,18 +286,28 @@ public class RequestService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only managers can assign technicians");
         }
 
-        RepairRequest request = requestRepository.findWithRelationsById(id)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+        RepairRequest request =
+                requestRepository
+                        .findWithRelationsById(id)
+                        .orElseThrow(
+                                () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
 
         // P4: Cannot assign technician to a completed request
         if (request.getStatus() == RequestStatus.DONE) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot assign technician to a completed request");
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "Cannot assign technician to a completed request");
         }
 
-        User technician = userRepository.findByIdAndRoleAndActiveTrue(payload.technicianId(), Role.TECHNICIAN)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Technician not found"));
+        User technician =
+                userRepository
+                        .findByIdAndRoleAndActiveTrue(payload.technicianId(), Role.TECHNICIAN)
+                        .orElseThrow(
+                                () ->
+                                        new ApiException(
+                                                HttpStatus.NOT_FOUND, "Technician not found"));
 
-        String previousAssignee = request.getAssignedTo() != null ? request.getAssignedTo().getId().toString() : null;
+        String previousAssignee =
+                request.getAssignedTo() != null ? request.getAssignedTo().getId().toString() : null;
         request.setAssignedTo(technician);
         request.setStatus(RequestStatus.IN_PROGRESS);
 
@@ -297,17 +327,23 @@ public class RequestService {
                 NotificationType.TECHNICIAN_ASSIGNED,
                 "You were assigned to a request",
                 "You were assigned to '" + saved.getMachine().getMachineName() + "'",
-                saved
-        );
+                saved);
 
         return RequestDto.from(saved);
     }
 
+    /**
+     * Переводит заявку в следующий статус с проверкой машины состояний, аудитом и уведомлением.
+     *
+     * @param id идентификатор заявки
+     * @param payload целевой статус и опциональный комментарий
+     * @param currentUser текущий пользователь (техник или менеджер)
+     * @return обновлённая заявка
+     */
     @Transactional
-    public RequestDto updateStatus(UUID id, UpdateStatusPayload payload, UserPrincipal currentUser) {
-        RepairRequest request = requestRepository.findWithRelationsById(id)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        accessPolicy.checkCanView(currentUser, request);
+    public RequestDto updateStatus(
+            UUID id, UpdateStatusPayload payload, UserPrincipal currentUser) {
+        RepairRequest request = loadAuthorizedRequest(id, currentUser);
 
         if (currentUser.role() == Role.CLIENT) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Clients cannot change request status");
@@ -329,18 +365,30 @@ public class RequestService {
                 nextStatus.getValue(),
                 null,
                 null,
-                trimToNull(payload.comment())
-        );
+                trimToNull(payload.comment()));
 
         notificationService.create(
                 saved.getClient(),
                 NotificationType.STATUS_CHANGED,
                 "Request status changed",
-                "Request '" + saved.getMachine().getMachineName() + "' moved to '" + nextStatus.getValue() + "'",
-                saved
-        );
+                "Request '"
+                        + saved.getMachine().getMachineName()
+                        + "' moved to '"
+                        + nextStatus.getValue()
+                        + "'",
+                saved);
 
         return RequestDto.from(saved);
+    }
+
+    private RepairRequest loadAuthorizedRequest(UUID id, UserPrincipal currentUser) {
+        RepairRequest request =
+                requestRepository
+                        .findWithRelationsById(id)
+                        .orElseThrow(
+                                () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+        accessPolicy.checkCanView(currentUser, request);
+        return request;
     }
 
     private Machine createMachine(User owner, CreateRequestPayload payload, String serial) {

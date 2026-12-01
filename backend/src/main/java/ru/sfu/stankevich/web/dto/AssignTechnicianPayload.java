@@ -1,11 +1,7 @@
 package ru.sfu.stankevich.web.dto;
 
 import jakarta.validation.constraints.NotNull;
-
 import java.util.UUID;
 
 public record AssignTechnicianPayload(
-        @NotNull(message = "Technician ID is required")
-        UUID technicianId
-) {
-}
+        @NotNull(message = "Technician ID is required") UUID technicianId) {}

@@ -1,5 +1,13 @@
 package ru.sfu.stankevich;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -10,21 +18,11 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 class ApiContractIntegrationTest extends AbstractIntegrationTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+    @Autowired private MockMvc mockMvc;
 
-    @Autowired
-    private ObjectMapper objectMapper;
+    @Autowired private ObjectMapper objectMapper;
 
     @Test
     void healthAndOpenApiWorkWithoutAuth() throws Exception {
@@ -47,9 +45,12 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.detail").value("Invalid token"));
 
         // Wrong password -> 401
-        mockMvc.perform(post("/api/auth/login").contextPath("/api")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
+        mockMvc.perform(
+                        post("/api/auth/login")
+                                .contextPath("/api")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
                                 {"email":"manager@test.com","password":"wrong-password"}
                                 """))
                 .andExpect(status().isUnauthorized())
@@ -61,8 +62,10 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
         String clientToken = loginAndGetToken("client@test.com", "password123");
 
         // /auth/me returns snake_case fields
-        mockMvc.perform(get("/api/auth/me").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+        mockMvc.perform(
+                        get("/api/auth/me")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("client@test.com"))
                 .andExpect(jsonPath("$.full_name").value("Петров Алексей"))
@@ -70,9 +73,12 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.is_active").value(true));
 
         // P1: Registering with role=manager must still yield role=client
-        mockMvc.perform(post("/api/auth/register").contextPath("/api")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
+        mockMvc.perform(
+                        post("/api/auth/register")
+                                .contextPath("/api")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
                                 {
                                   "email": "attacker@test.com",
                                   "password": "password123",
@@ -86,24 +92,34 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.token").isNotEmpty());
 
         // P2: /users returns 403 for client, 1 item for tech, all users for manager
-        mockMvc.perform(get("/api/users").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+        mockMvc.perform(
+                        get("/api/users")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail").value("Access denied"));
 
-        mockMvc.perform(get("/api/users").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + techToken))
+        mockMvc.perform(
+                        get("/api/users")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + techToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].email").value("tech1@test.com"));
 
-        mockMvc.perform(get("/api/users").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+        mockMvc.perform(
+                        get("/api/users")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(4)));
+                .andExpect(
+                        jsonPath("$.length()")
+                                .value(org.hamcrest.Matchers.greaterThanOrEqualTo(4)));
 
-        mockMvc.perform(get("/api/users/technicians").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+        mockMvc.perform(
+                        get("/api/users/technicians")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2));
     }
@@ -117,11 +133,16 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
 
         String tech1Id = "33333333-3333-3333-3333-333333333333";
 
-        // 1. Client creates request with serial_number, then another with same serial, then one without serial
-        MvcResult createRes = mockMvc.perform(post("/api/requests").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
+        // 1. Client creates request with serial_number, then another with same serial, then one
+        // without serial
+        MvcResult createRes =
+                mockMvc.perform(
+                                post("/api/requests")
+                                        .contextPath("/api")
+                                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
                                 {
                                   "machine_name": "Токарный станок 16К20",
                                   "machine_type": "Токарный станок",
@@ -130,20 +151,27 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                   "contact_person": "Петров Алексей"
                                 }
                                 """))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("new"))
-                .andExpect(jsonPath("$.machine_name").value("Токарный станок 16К20"))
-                .andExpect(jsonPath("$.client_name").value("Петров Алексей"))
-                .andExpect(jsonPath("$.serial_number").value("SN-16K20-001"))
-                .andReturn();
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.status").value("new"))
+                        .andExpect(jsonPath("$.machine_name").value("Токарный станок 16К20"))
+                        .andExpect(jsonPath("$.client_name").value("Петров Алексей"))
+                        .andExpect(jsonPath("$.serial_number").value("SN-16K20-001"))
+                        .andReturn();
 
-        String requestId = objectMapper.readTree(createRes.getResponse().getContentAsString()).get("id").asText();
+        String requestId =
+                objectMapper
+                        .readTree(createRes.getResponse().getContentAsString())
+                        .get("id")
+                        .asText();
 
         // Reuse same serial_number without unique constraint error
-        mockMvc.perform(post("/api/requests").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
+        mockMvc.perform(
+                        post("/api/requests")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
                                 {
                                   "machine_name": "Токарный станок 16К20",
                                   "machine_type": "Токарный станок",
@@ -155,10 +183,13 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isCreated());
 
         // Optional serial_number (null)
-        mockMvc.perform(post("/api/requests").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
+        mockMvc.perform(
+                        post("/api/requests")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
                                 {
                                   "machine_name": "Пресс гидравлический",
                                   "machine_type": "Пресс",
@@ -170,36 +201,47 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.serial_number").value(org.hamcrest.Matchers.nullValue()));
 
         // Manager unread-count returns bare number >= 3
-        MvcResult unreadRes = mockMvc.perform(get("/api/notifications/unread-count").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
-                .andExpect(status().isOk())
-                .andReturn();
+        MvcResult unreadRes =
+                mockMvc.perform(
+                                get("/api/notifications/unread-count")
+                                        .contextPath("/api")
+                                        .header(
+                                                HttpHeaders.AUTHORIZATION,
+                                                "Bearer " + managerToken))
+                        .andExpect(status().isOk())
+                        .andReturn();
         long unreadCount = Long.parseLong(unreadRes.getResponse().getContentAsString().trim());
         assertThat(unreadCount).isGreaterThanOrEqualTo(3);
 
         // 2. List, search, stats, and P5 invalid sort check
-        mockMvc.perform(get("/api/requests").contextPath("/api")
-                        .param("page", "1")
-                        .param("limit", "10")
-                        .param("status", "new")
-                        .param("search", "16K20")
-                        .param("sort", "machine_name")
-                        .param("order", "asc")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+        mockMvc.perform(
+                        get("/api/requests")
+                                .contextPath("/api")
+                                .param("page", "1")
+                                .param("limit", "10")
+                                .param("status", "new")
+                                .param("search", "16K20")
+                                .param("sort", "machine_name")
+                                .param("order", "asc")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2))
                 .andExpect(jsonPath("$.meta.page").value(1))
                 .andExpect(jsonPath("$.meta.limit").value(10))
                 .andExpect(jsonPath("$.meta.total").value(2));
 
-        mockMvc.perform(get("/api/requests").contextPath("/api")
-                        .param("sort", "password_hash")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+        mockMvc.perform(
+                        get("/api/requests")
+                                .contextPath("/api")
+                                .param("sort", "password_hash")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Invalid sort field"));
 
-        mockMvc.perform(get("/api/requests/stats").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+        mockMvc.perform(
+                        get("/api/requests/stats")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.new").value(3))
                 .andExpect(jsonPath("$.in_progress").value(0))
@@ -207,147 +249,203 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.done").value(0));
 
         // 3. Manager assigns tech1 -> status becomes in_progress
-        mockMvc.perform(post("/api/requests/" + requestId + "/assign").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"technician_id\":\"" + tech1Id + "\"}"))
+        mockMvc.perform(
+                        post("/api/requests/" + requestId + "/assign")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"technician_id\":\"" + tech1Id + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("in_progress"))
                 .andExpect(jsonPath("$.assigned_to").value(tech1Id))
                 .andExpect(jsonPath("$.assigned_technician_name").value("Иванов Игорь"));
 
         // Unassigned tech2 gets 403
-        mockMvc.perform(get("/api/requests/" + requestId).contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech2Token))
+        mockMvc.perform(
+                        get("/api/requests/" + requestId)
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech2Token))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail").value("Access denied"));
 
         // P3: PATCH cannot bypass state machine
-        mockMvc.perform(patch("/api/requests/" + requestId).contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"new\"}"))
+        mockMvc.perform(
+                        patch("/api/requests/" + requestId)
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"new\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Invalid status transition"));
 
-        mockMvc.perform(patch("/api/requests/" + requestId).contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"internal_notes\":\"Проверить подшипник\"}"))
+        mockMvc.perform(
+                        patch("/api/requests/" + requestId)
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"internal_notes\":\"Проверить подшипник\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.internal_notes").value("Проверить подшипник"));
 
         // 4. Comments: internal comment hidden from client
-        mockMvc.perform(post("/api/requests/" + requestId + "/comments").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
+        mockMvc.perform(
+                        post("/api/requests/" + requestId + "/comments")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
                                 {"request_id":"%s","body":"Внутренняя заметка","is_internal":true}
-                                """.formatted(requestId)))
+                                """
+                                                .formatted(requestId)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.is_internal").value(true));
 
-        mockMvc.perform(post("/api/requests/" + requestId + "/comments").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
+        mockMvc.perform(
+                        post("/api/requests/" + requestId + "/comments")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
                                 {"request_id":"%s","body":"Приступили к диагностике","is_internal":false}
-                                """.formatted(requestId)))
+                                """
+                                                .formatted(requestId)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.is_internal").value(false));
 
-        mockMvc.perform(get("/api/requests/" + requestId + "/comments").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+        mockMvc.perform(
+                        get("/api/requests/" + requestId + "/comments")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].body").value("Приступили к диагностике"));
 
         // 5. P6 File upload MIME check + public static serving of /api/uploads/**
-        MockMultipartFile badFile = new MockMultipartFile(
-                "file", "malware.txt", "text/plain", "hello".getBytes()
-        );
-        mockMvc.perform(multipart("/api/requests/" + requestId + "/upload").file(badFile)
-                        .contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+        MockMultipartFile badFile =
+                new MockMultipartFile("file", "malware.txt", "text/plain", "hello".getBytes());
+        mockMvc.perform(
+                        multipart("/api/requests/" + requestId + "/upload")
+                                .file(badFile)
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Unsupported file type"));
 
-        MockMultipartFile pngFile = new MockMultipartFile(
-                "file", "photo.png", "image/png", new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47}
-        );
-        MvcResult uploadRes = mockMvc.perform(multipart("/api/requests/" + requestId + "/upload").file(pngFile)
-                        .contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.file_name").value("photo.png"))
-                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.startsWith("/uploads/")))
-                .andReturn();
+        MockMultipartFile pngFile =
+                new MockMultipartFile(
+                        "file",
+                        "photo.png",
+                        "image/png",
+                        new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47});
+        MvcResult uploadRes =
+                mockMvc.perform(
+                                multipart("/api/requests/" + requestId + "/upload")
+                                        .file(pngFile)
+                                        .contextPath("/api")
+                                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.file_name").value("photo.png"))
+                        .andExpect(
+                                jsonPath("$.url")
+                                        .value(org.hamcrest.Matchers.startsWith("/uploads/")))
+                        .andReturn();
 
-        String uploadedUrl = objectMapper.readTree(uploadRes.getResponse().getContentAsString()).get("url").asText();
-        mockMvc.perform(get("/api" + uploadedUrl).contextPath("/api"))
-                .andExpect(status().isOk());
+        String uploadedUrl =
+                objectMapper
+                        .readTree(uploadRes.getResponse().getContentAsString())
+                        .get("url")
+                        .asText();
+        mockMvc.perform(get("/api" + uploadedUrl).contextPath("/api")).andExpect(status().isOk());
 
         // 6. Status transitions + P4 assign on DONE
-        mockMvc.perform(post("/api/requests/" + requestId + "/status").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"paused\"}"))
+        mockMvc.perform(
+                        post("/api/requests/" + requestId + "/status")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"paused\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Pause comment is required"));
 
-        mockMvc.perform(post("/api/requests/" + requestId + "/status").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"paused\",\"comment\":\"Ожидаем подшипник\"}"))
+        mockMvc.perform(
+                        post("/api/requests/" + requestId + "/status")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"status\":\"paused\",\"comment\":\"Ожидаем подшипник\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("paused"));
 
-        mockMvc.perform(post("/api/requests/" + requestId + "/status").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"in_progress\"}"))
+        mockMvc.perform(
+                        post("/api/requests/" + requestId + "/status")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"in_progress\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("in_progress"));
 
-        mockMvc.perform(post("/api/requests/" + requestId + "/status").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"done\"}"))
+        mockMvc.perform(
+                        post("/api/requests/" + requestId + "/status")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"done\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("done"));
 
         // P4: Cannot assign technician when request is DONE
-        mockMvc.perform(post("/api/requests/" + requestId + "/assign").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"technician_id\":\"" + tech1Id + "\"}"))
+        mockMvc.perform(
+                        post("/api/requests/" + requestId + "/assign")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"technician_id\":\"" + tech1Id + "\"}"))
                 .andExpect(status().isBadRequest());
 
         // Audit log + detail
-        mockMvc.perform(get("/api/requests/" + requestId + "/audit").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+        mockMvc.perform(
+                        get("/api/requests/" + requestId + "/audit")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(6)))
+                .andExpect(
+                        jsonPath("$.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(6)))
                 .andExpect(jsonPath("$[0].actor.full_name").isNotEmpty());
 
         // Mark all notifications read
-        mockMvc.perform(post("/api/notifications/read-all").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+        mockMvc.perform(
+                        post("/api/notifications/read-all")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true));
 
-        mockMvc.perform(get("/api/notifications/unread-count").contextPath("/api")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+        mockMvc.perform(
+                        get("/api/notifications/unread-count")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").value(0));
     }
 
     private String loginAndGetToken(String email, String password) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/auth/login").contextPath("/api")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isOk())
-                .andReturn();
+        MvcResult result =
+                mockMvc.perform(
+                                post("/api/auth/login")
+                                        .contextPath("/api")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                "{\"email\":\""
+                                                        + email
+                                                        + "\",\"password\":\""
+                                                        + password
+                                                        + "\"}"))
+                        .andExpect(status().isOk())
+                        .andReturn();
         JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
         return json.get("token").asText();
     }

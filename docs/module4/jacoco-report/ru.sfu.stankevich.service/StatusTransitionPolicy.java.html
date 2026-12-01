@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="ru"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StatusTransitionPolicy.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Stankevich</a> &gt; <a href="index.source.html" class="el_package">ru.sfu.stankevich.service</a> &gt; <span class="el_source">StatusTransitionPolicy.java</span></div><h1>StatusTransitionPolicy.java</h1><pre class="source lang-java linenums">package ru.sfu.stankevich.service;
+
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
+import ru.sfu.stankevich.error.ApiException;
+
+/**
+ * Политика переходов жизненного цикла заявки на ремонт (машина состояний).
+ *
+ * &lt;p&gt;Допустимые переходы: {@code NEW -&gt; IN_PROGRESS}, {@code IN_PROGRESS -&gt; PAUSED | DONE}, {@code
+ * PAUSED -&gt; IN_PROGRESS}. Переход в {@code PAUSED} требует обязательного комментария.
+ */
+@Component
+<span class="fc" id="L18">public class StatusTransitionPolicy {</span>
+
+<span class="fc" id="L20">    private static final Map&lt;RequestStatus, Set&lt;RequestStatus&gt;&gt; ALLOWED_TRANSITIONS =</span>
+            new EnumMap&lt;&gt;(RequestStatus.class);
+
+    static {
+<span class="fc" id="L24">        ALLOWED_TRANSITIONS.put(RequestStatus.NEW, Set.of(RequestStatus.IN_PROGRESS));</span>
+<span class="fc" id="L25">        ALLOWED_TRANSITIONS.put(</span>
+<span class="fc" id="L26">                RequestStatus.IN_PROGRESS, Set.of(RequestStatus.PAUSED, RequestStatus.DONE));</span>
+<span class="fc" id="L27">        ALLOWED_TRANSITIONS.put(RequestStatus.PAUSED, Set.of(RequestStatus.IN_PROGRESS));</span>
+<span class="fc" id="L28">        ALLOWED_TRANSITIONS.put(RequestStatus.DONE, Set.of());</span>
+<span class="fc" id="L29">    }</span>
+
+    /**
+     * Проверяет допустимость перехода между статусами заявки.
+     *
+     * @param currentStatus текущий статус заявки
+     * @param nextStatus целевой статус заявки
+     * @param comment комментарий к переходу (обязателен при переходе в {@code PAUSED})
+     * @throws ApiException с кодом {@code 400 BAD_REQUEST}, если переход запрещён или отсутствует
+     *     комментарий паузы
+     */
+    public void validate(RequestStatus currentStatus, RequestStatus nextStatus, String comment) {
+<span class="pc bpc" id="L41" title="2 of 4 branches missed.">        if (currentStatus == null || nextStatus == null) {</span>
+<span class="nc" id="L42">            throw new ApiException(HttpStatus.BAD_REQUEST, &quot;Invalid status transition&quot;);</span>
+        }
+<span class="fc" id="L44">        Set&lt;RequestStatus&gt; allowed = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">        if (!allowed.contains(nextStatus)) {</span>
+<span class="fc" id="L46">            throw new ApiException(HttpStatus.BAD_REQUEST, &quot;Invalid status transition&quot;);</span>
+        }
+<span class="pc bpc" id="L48" title="1 of 6 branches missed.">        if (nextStatus == RequestStatus.PAUSED &amp;&amp; (comment == null || comment.isBlank())) {</span>
+<span class="fc" id="L49">            throw new ApiException(HttpStatus.BAD_REQUEST, &quot;Pause comment is required&quot;);</span>
+        }
+<span class="fc" id="L51">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

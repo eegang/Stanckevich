@@ -1,4 +1,3 @@
 package ru.sfu.stankevich.error;
 
-public record ErrorResponse(String detail) {
-}
+public record ErrorResponse(String detail) {}

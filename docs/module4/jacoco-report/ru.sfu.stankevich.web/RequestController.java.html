@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="ru"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RequestController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Stankevich</a> &gt; <a href="index.source.html" class="el_package">ru.sfu.stankevich.web</a> &gt; <span class="el_source">RequestController.java</span></div><h1>RequestController.java</h1><pre class="source lang-java linenums">package ru.sfu.stankevich.web;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
+import ru.sfu.stankevich.security.UserPrincipal;
+import ru.sfu.stankevich.service.RequestService;
+import ru.sfu.stankevich.web.dto.AssignTechnicianPayload;
+import ru.sfu.stankevich.web.dto.CreateRequestPayload;
+import ru.sfu.stankevich.web.dto.PageResponse;
+import ru.sfu.stankevich.web.dto.RequestDetailDto;
+import ru.sfu.stankevich.web.dto.RequestDto;
+import ru.sfu.stankevich.web.dto.StatusStatsDto;
+import ru.sfu.stankevich.web.dto.UpdateRequestPayload;
+import ru.sfu.stankevich.web.dto.UpdateStatusPayload;
+
+@RestController
+@RequestMapping(&quot;/requests&quot;)
+@Validated
+public class RequestController {
+
+    private final RequestService requestService;
+
+<span class="nc" id="L38">    public RequestController(RequestService requestService) {</span>
+<span class="nc" id="L39">        this.requestService = requestService;</span>
+<span class="nc" id="L40">    }</span>
+
+    @GetMapping
+    public PageResponse&lt;RequestDto&gt; list(
+            @RequestParam(defaultValue = &quot;1&quot;) @Min(1) int page,
+            @RequestParam(defaultValue = &quot;20&quot;) @Min(1) @Max(100) int limit,
+            @RequestParam(required = false) RequestStatus status,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = &quot;created_at&quot;) String sort,
+            @RequestParam(defaultValue = &quot;desc&quot;) String order,
+            @RequestParam(name = &quot;client_id&quot;, required = false) UUID clientId,
+            @RequestParam(name = &quot;assigned_to&quot;, required = false) UUID assignedTo,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+<span class="nc" id="L53">        return requestService.list(</span>
+                page, limit, status, search, sort, order, clientId, assignedTo, currentUser);
+    }
+
+    @GetMapping(&quot;/stats&quot;)
+    public StatusStatsDto stats(
+            @RequestParam(name = &quot;filter_id&quot;, required = false) UUID filterId,
+            @RequestParam(name = &quot;filter_type&quot;, required = false) String filterType,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+<span class="nc" id="L62">        return requestService.getStats(filterId, filterType, currentUser);</span>
+    }
+
+    @GetMapping(&quot;/{id}&quot;)
+    public RequestDetailDto getById(
+            @PathVariable UUID id, @AuthenticationPrincipal UserPrincipal currentUser) {
+<span class="nc" id="L68">        return requestService.getById(id, currentUser);</span>
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public RequestDto create(
+            @Valid @RequestBody CreateRequestPayload payload,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+<span class="nc" id="L76">        return requestService.create(payload, currentUser);</span>
+    }
+
+    @PatchMapping(&quot;/{id}&quot;)
+    public RequestDto patch(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateRequestPayload payload,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+<span class="nc" id="L84">        return requestService.patch(id, payload, currentUser);</span>
+    }
+
+    @PostMapping(&quot;/{id}/assign&quot;)
+    public RequestDto assign(
+            @PathVariable UUID id,
+            @Valid @RequestBody AssignTechnicianPayload payload,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+<span class="nc" id="L92">        return requestService.assign(id, payload, currentUser);</span>
+    }
+
+    @PostMapping(&quot;/{id}/status&quot;)
+    public RequestDto updateStatus(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateStatusPayload payload,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+<span class="nc" id="L100">        return requestService.updateStatus(id, payload, currentUser);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

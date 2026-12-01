@@ -1,5 +1,7 @@
 package ru.sfu.stankevich.service;
 
+import java.util.Locale;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -14,8 +16,6 @@ import ru.sfu.stankevich.web.dto.LoginRequest;
 import ru.sfu.stankevich.web.dto.RegisterRequest;
 import ru.sfu.stankevich.web.dto.UserDto;
 
-import java.util.UUID;
-
 @Service
 public class AuthService {
 
@@ -24,10 +24,7 @@ public class AuthService {
     private final JwtService jwtService;
 
     public AuthService(
-            UserRepository userRepository,
-            PasswordEncoder passwordEncoder,
-            JwtService jwtService
-    ) {
+            UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
@@ -35,7 +32,7 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        String normalizedEmail = request.email().trim().toLowerCase();
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmail(normalizedEmail)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Email already registered");
         }
@@ -57,9 +54,14 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
-        String normalizedEmail = request.email().trim().toLowerCase();
-        User user = userRepository.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+        User user =
+                userRepository
+                        .findByEmail(normalizedEmail)
+                        .orElseThrow(
+                                () ->
+                                        new ApiException(
+                                                HttpStatus.UNAUTHORIZED, "Invalid credentials"));
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
@@ -75,8 +77,14 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public UserDto getMe(UUID userId) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User not found or inactive"));
+        User user =
+                userRepository
+                        .findById(userId)
+                        .orElseThrow(
+                                () ->
+                                        new ApiException(
+                                                HttpStatus.UNAUTHORIZED,
+                                                "User not found or inactive"));
         if (!user.isActive()) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "User not found or inactive");
         }

@@ -138,12 +138,24 @@ export default function ManagerRequestsPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-neutral-200">
-                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">Станок</th>
-                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">Клиент</th>
-                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">Статус</th>
-                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden md:table-cell">Техник</th>
-                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">Дата</th>
-                      <th className="text-right py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">Действия</th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
+                        Станок
+                      </th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">
+                        Клиент
+                      </th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
+                        Статус
+                      </th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden md:table-cell">
+                        Техник
+                      </th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">
+                        Дата
+                      </th>
+                      <th className="text-right py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
+                        Действия
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -152,14 +164,20 @@ export default function ManagerRequestsPage() {
                         key={request.id}
                         className="border-b border-neutral-100 last:border-0 hover:bg-neutral-50 transition-colors"
                       >
-                        <td className="py-3 px-4 font-medium text-neutral-900">{request.machine_name}</td>
-                        <td className="py-3 px-4 text-neutral-600 hidden sm:table-cell">{request.client_name}</td>
+                        <td className="py-3 px-4 font-medium text-neutral-900">
+                          {request.machine_name}
+                        </td>
+                        <td className="py-3 px-4 text-neutral-600 hidden sm:table-cell">
+                          {request.client_name}
+                        </td>
                         <td className="py-3 px-4">
                           <StatusBadge status={request.status} />
                         </td>
                         <td className="py-3 px-4 hidden md:table-cell">
                           {request.assigned_technician_name ? (
-                            <span className="text-neutral-700">{request.assigned_technician_name}</span>
+                            <span className="text-neutral-700">
+                              {request.assigned_technician_name}
+                            </span>
                           ) : (
                             <span className="text-amber-600 text-xs font-medium flex items-center gap-1">
                               <UserPlus className="h-3 w-3" />
@@ -212,7 +230,9 @@ export default function ManagerRequestsPage() {
           {selectedRequest && (
             <div className="space-y-4">
               <div>
-                <p className="text-sm font-medium text-neutral-900">{selectedRequest.machine_name}</p>
+                <p className="text-sm font-medium text-neutral-900">
+                  {selectedRequest.machine_name}
+                </p>
                 <p className="text-xs text-neutral-500 mt-0.5">
                   {selectedRequest.client_name} · {selectedRequest.machine_type}
                 </p>
@@ -248,5 +268,3 @@ export default function ManagerRequestsPage() {
     </AppLayout>
   );
 }
-
-

@@ -1,12 +1,12 @@
 package ru.sfu.stankevich.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import ru.sfu.stankevich.domain.enums.RequestStatus;
 import ru.sfu.stankevich.error.ApiException;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StatusTransitionPolicyTest {
 
@@ -24,28 +24,37 @@ class StatusTransitionPolicyTest {
     void rejectsInvalidTransition() {
         assertThatThrownBy(() -> policy.validate(RequestStatus.NEW, RequestStatus.DONE, null))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> {
-                    ApiException apiEx = (ApiException) ex;
-                    assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(apiEx.getDetail()).isEqualTo("Invalid status transition");
-                });
+                .satisfies(
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            assertThat(apiEx.getDetail()).isEqualTo("Invalid status transition");
+                        });
     }
 
     @Test
     void requiresCommentWhenPausing() {
-        assertThatThrownBy(() -> policy.validate(RequestStatus.IN_PROGRESS, RequestStatus.PAUSED, "   "))
+        assertThatThrownBy(
+                        () ->
+                                policy.validate(
+                                        RequestStatus.IN_PROGRESS, RequestStatus.PAUSED, "   "))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> {
-                    ApiException apiEx = (ApiException) ex;
-                    assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(apiEx.getDetail()).isEqualTo("Pause comment is required");
-                });
+                .satisfies(
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            assertThat(apiEx.getDetail()).isEqualTo("Pause comment is required");
+                        });
     }
 
     @Test
     void rejectsTransitionsFromDone() {
-        assertThatThrownBy(() -> policy.validate(RequestStatus.DONE, RequestStatus.IN_PROGRESS, null))
+        assertThatThrownBy(
+                        () -> policy.validate(RequestStatus.DONE, RequestStatus.IN_PROGRESS, null))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.BAD_REQUEST));
     }
 }

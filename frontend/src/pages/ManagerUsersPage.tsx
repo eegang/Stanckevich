@@ -84,7 +84,9 @@ export default function ManagerUsersPage() {
                               {user.full_name.charAt(0)}
                             </div>
                             <div className="min-w-0">
-                              <p className="font-medium text-neutral-900 truncate">{user.full_name}</p>
+                              <p className="font-medium text-neutral-900 truncate">
+                                {user.full_name}
+                              </p>
                               <p className="text-xs text-neutral-500 truncate flex items-center gap-1">
                                 <Mail className="h-3 w-3 shrink-0" />
                                 {user.email}
@@ -139,5 +141,3 @@ export default function ManagerUsersPage() {
     </AppLayout>
   );
 }
-
-

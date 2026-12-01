@@ -32,9 +32,7 @@ export function Pagination({
             onClick={() => onPageChange(item)}
             className={cn(
               "h-9 min-w-9 rounded-lg px-3 text-sm transition-colors",
-              item === page
-                ? "bg-neutral-900 text-white"
-                : "text-neutral-600 hover:bg-neutral-100"
+              item === page ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-neutral-100"
             )}
           >
             {item}
@@ -53,5 +51,3 @@ export function Pagination({
     </div>
   );
 }
-
-

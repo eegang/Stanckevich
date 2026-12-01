@@ -1,15 +1,15 @@
 package ru.sfu.stankevich.config;
 
+import jakarta.annotation.PostConstruct;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.format.FormatterRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import ru.sfu.stankevich.domain.enums.RequestStatus;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
@@ -17,11 +17,17 @@ public class WebConfig implements WebMvcConfigurer {
     private final Path uploadPath;
 
     public WebConfig(AppProperties properties) {
-        this.uploadPath = Paths.get(properties.getStorage().getUploadDir()).toAbsolutePath().normalize();
+        this.uploadPath =
+                Paths.get(properties.getStorage().getUploadDir()).toAbsolutePath().normalize();
+    }
+
+    @PostConstruct
+    public void initUploadDirectory() {
         try {
             Files.createDirectories(this.uploadPath);
         } catch (IOException ex) {
-            throw new IllegalStateException("Failed to create upload directory: " + this.uploadPath, ex);
+            throw new IllegalStateException(
+                    "Failed to create upload directory: " + this.uploadPath, ex);
         }
     }
 
@@ -36,7 +42,6 @@ public class WebConfig implements WebMvcConfigurer {
         if (!location.endsWith("/")) {
             location = location + "/";
         }
-        registry.addResourceHandler("/uploads/**")
-                .addResourceLocations(location);
+        registry.addResourceHandler("/uploads/**").addResourceLocations(location);
     }
 }

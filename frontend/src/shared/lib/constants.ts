@@ -1,9 +1,6 @@
 import type { Role, Status } from "../types";
 
-export const STATUS_CONFIG: Record<
-  Status,
-  { label: string; color: string; bg: string }
-> = {
+export const STATUS_CONFIG: Record<Status, { label: string; color: string; bg: string }> = {
   new: { label: "Новая", color: "#3b82f6", bg: "#eff6ff" },
   in_progress: { label: "В процессе", color: "#f59e0b", bg: "#fffbeb" },
   paused: { label: "Пауза", color: "#ef4444", bg: "#fef2f2" },
@@ -21,4 +18,3 @@ export const ROLE_ROUTE: Record<Role, string> = {
   manager: "/manager/dashboard",
   technician: "/technician/dashboard",
 };
-

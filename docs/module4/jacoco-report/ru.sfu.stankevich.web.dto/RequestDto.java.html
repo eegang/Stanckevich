@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="ru"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RequestDto.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Stankevich</a> &gt; <a href="index.source.html" class="el_package">ru.sfu.stankevich.web.dto</a> &gt; <span class="el_source">RequestDto.java</span></div><h1>RequestDto.java</h1><pre class="source lang-java linenums">package ru.sfu.stankevich.web.dto;
+
+import java.time.Instant;
+import java.util.UUID;
+import ru.sfu.stankevich.domain.RepairRequest;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
+
+<span class="fc" id="L8">public record RequestDto(</span>
+        UUID id,
+        UUID clientId,
+        String clientName,
+        String machineName,
+        String machineType,
+        String serialNumber,
+        String description,
+        String contactPerson,
+        RequestStatus status,
+        UUID assignedTo,
+        String assignedTechnicianName,
+        String internalNotes,
+        Instant createdAt,
+        Instant updatedAt) {
+    public static RequestDto from(RepairRequest r) {
+<span class="fc" id="L24">        return new RequestDto(</span>
+<span class="fc" id="L25">                r.getId(),</span>
+<span class="fc" id="L26">                r.getClient().getId(),</span>
+<span class="fc" id="L27">                r.getClient().getFullName(),</span>
+<span class="fc" id="L28">                r.getMachine().getMachineName(),</span>
+<span class="fc" id="L29">                r.getMachine().getMachineType(),</span>
+<span class="fc" id="L30">                r.getMachine().getSerialNumber(),</span>
+<span class="fc" id="L31">                r.getDescription(),</span>
+<span class="fc" id="L32">                r.getContactPerson(),</span>
+<span class="fc" id="L33">                r.getStatus(),</span>
+<span class="fc bfc" id="L34" title="All 2 branches covered.">                r.getAssignedTo() != null ? r.getAssignedTo().getId() : null,</span>
+<span class="fc bfc" id="L35" title="All 2 branches covered.">                r.getAssignedTo() != null ? r.getAssignedTo().getFullName() : null,</span>
+<span class="fc" id="L36">                r.getInternalNotes(),</span>
+<span class="fc" id="L37">                r.getCreatedAt(),</span>
+<span class="fc" id="L38">                r.getUpdatedAt());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,5 +1,7 @@
 package ru.sfu.stankevich.web;
 
+import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -16,9 +18,6 @@ import ru.sfu.stankevich.service.AttachmentService;
 import ru.sfu.stankevich.web.dto.AttachmentDto;
 import ru.sfu.stankevich.web.dto.AuditLogDto;
 
-import java.util.List;
-import java.util.UUID;
-
 @RestController
 @RequestMapping("/requests/{requestId}")
 public class AttachmentController {
@@ -34,24 +33,19 @@ public class AttachmentController {
     public AttachmentDto upload(
             @PathVariable UUID requestId,
             @RequestParam("file") MultipartFile file,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @AuthenticationPrincipal UserPrincipal currentUser) {
         return attachmentService.upload(requestId, file, currentUser);
     }
 
     @GetMapping("/attachments")
     public List<AttachmentDto> getAttachments(
-            @PathVariable UUID requestId,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @PathVariable UUID requestId, @AuthenticationPrincipal UserPrincipal currentUser) {
         return attachmentService.listAttachments(requestId, currentUser);
     }
 
     @GetMapping("/audit")
     public List<AuditLogDto> getAuditLogs(
-            @PathVariable UUID requestId,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @PathVariable UUID requestId, @AuthenticationPrincipal UserPrincipal currentUser) {
         return attachmentService.listAuditLogs(requestId, currentUser);
     }
 }

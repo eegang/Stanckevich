@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="ru"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuditLog.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Stankevich</a> &gt; <a href="index.source.html" class="el_package">ru.sfu.stankevich.domain</a> &gt; <span class="el_source">AuditLog.java</span></div><h1>AuditLog.java</h1><pre class="source lang-java linenums">package ru.sfu.stankevich.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = &quot;audit_logs&quot;)
+<span class="nc" id="L16">public class AuditLog {</span>
+
+    @Id private UUID id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;request_id&quot;, nullable = false)
+    private RepairRequest request;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;performed_by&quot;, nullable = false)
+    private User performedBy;
+
+    @Column(nullable = false, length = 50)
+    private String action;
+
+    @Column(name = &quot;old_status&quot;, length = 20)
+    private String oldStatus;
+
+    @Column(name = &quot;new_status&quot;, length = 20)
+    private String newStatus;
+
+    @Column(name = &quot;old_value&quot;, columnDefinition = &quot;TEXT&quot;)
+    private String oldValue;
+
+    @Column(name = &quot;new_value&quot;, columnDefinition = &quot;TEXT&quot;)
+    private String newValue;
+
+    @Column(columnDefinition = &quot;TEXT&quot;)
+    private String comment;
+
+    @Column(name = &quot;created_at&quot;, nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @PrePersist
+    void prePersist() {
+<span class="nc bnc" id="L51" title="All 2 branches missed.">        if (id == null) {</span>
+<span class="nc" id="L52">            id = UUID.randomUUID();</span>
+        }
+<span class="nc bnc" id="L54" title="All 2 branches missed.">        if (createdAt == null) {</span>
+<span class="nc" id="L55">            createdAt = Instant.now();</span>
+        }
+<span class="nc" id="L57">    }</span>
+
+    public UUID getId() {
+<span class="nc" id="L60">        return id;</span>
+    }
+
+    public void setId(UUID id) {
+<span class="nc" id="L64">        this.id = id;</span>
+<span class="nc" id="L65">    }</span>
+
+    public RepairRequest getRequest() {
+<span class="nc" id="L68">        return request;</span>
+    }
+
+    public void setRequest(RepairRequest request) {
+<span class="nc" id="L72">        this.request = request;</span>
+<span class="nc" id="L73">    }</span>
+
+    public User getPerformedBy() {
+<span class="nc" id="L76">        return performedBy;</span>
+    }
+
+    public void setPerformedBy(User performedBy) {
+<span class="nc" id="L80">        this.performedBy = performedBy;</span>
+<span class="nc" id="L81">    }</span>
+
+    public String getAction() {
+<span class="nc" id="L84">        return action;</span>
+    }
+
+    public void setAction(String action) {
+<span class="nc" id="L88">        this.action = action;</span>
+<span class="nc" id="L89">    }</span>
+
+    public String getOldStatus() {
+<span class="nc" id="L92">        return oldStatus;</span>
+    }
+
+    public void setOldStatus(String oldStatus) {
+<span class="nc" id="L96">        this.oldStatus = oldStatus;</span>
+<span class="nc" id="L97">    }</span>
+
+    public String getNewStatus() {
+<span class="nc" id="L100">        return newStatus;</span>
+    }
+
+    public void setNewStatus(String newStatus) {
+<span class="nc" id="L104">        this.newStatus = newStatus;</span>
+<span class="nc" id="L105">    }</span>
+
+    public String getOldValue() {
+<span class="nc" id="L108">        return oldValue;</span>
+    }
+
+    public void setOldValue(String oldValue) {
+<span class="nc" id="L112">        this.oldValue = oldValue;</span>
+<span class="nc" id="L113">    }</span>
+
+    public String getNewValue() {
+<span class="nc" id="L116">        return newValue;</span>
+    }
+
+    public void setNewValue(String newValue) {
+<span class="nc" id="L120">        this.newValue = newValue;</span>
+<span class="nc" id="L121">    }</span>
+
+    public String getComment() {
+<span class="nc" id="L124">        return comment;</span>
+    }
+
+    public void setComment(String comment) {
+<span class="nc" id="L128">        this.comment = comment;</span>
+<span class="nc" id="L129">    }</span>
+
+    public Instant getCreatedAt() {
+<span class="nc" id="L132">        return createdAt;</span>
+    }
+
+    public void setCreatedAt(Instant createdAt) {
+<span class="nc" id="L136">        this.createdAt = createdAt;</span>
+<span class="nc" id="L137">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

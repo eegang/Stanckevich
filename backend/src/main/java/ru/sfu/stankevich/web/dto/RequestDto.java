@@ -1,10 +1,9 @@
 package ru.sfu.stankevich.web.dto;
 
-import ru.sfu.stankevich.domain.RepairRequest;
-import ru.sfu.stankevich.domain.enums.RequestStatus;
-
 import java.time.Instant;
 import java.util.UUID;
+import ru.sfu.stankevich.domain.RepairRequest;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
 
 public record RequestDto(
         UUID id,
@@ -20,8 +19,7 @@ public record RequestDto(
         String assignedTechnicianName,
         String internalNotes,
         Instant createdAt,
-        Instant updatedAt
-) {
+        Instant updatedAt) {
     public static RequestDto from(RepairRequest r) {
         return new RequestDto(
                 r.getId(),
@@ -37,7 +35,6 @@ public record RequestDto(
                 r.getAssignedTo() != null ? r.getAssignedTo().getFullName() : null,
                 r.getInternalNotes(),
                 r.getCreatedAt(),
-                r.getUpdatedAt()
-        );
+                r.getUpdatedAt());
     }
 }

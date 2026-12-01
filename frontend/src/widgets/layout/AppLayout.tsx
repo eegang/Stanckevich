@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { NotificationBell } from "../../shared/ui/NotificationBell";
-import { ROLE_LABEL, ROLE_ROUTE } from "../../shared/lib/constants";
+import { ROLE_LABEL } from "../../shared/lib/constants";
 import { cn } from "../../shared/lib/utils";
 import { useAuth } from "../../features/auth/model/auth";
 
@@ -141,9 +141,3 @@ export function AppLayout({ children }: { children: ReactNode }) {
     </div>
   );
 }
-
-export function roleHome(role: keyof typeof ROLE_ROUTE) {
-  return ROLE_ROUTE[role];
-}
-
-

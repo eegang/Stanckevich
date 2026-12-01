@@ -8,7 +8,31 @@
     "dev:backend": "./backend/mvnw -f backend/pom.xml spring-boot:run",
     "dev:stop": "docker compose down",
     "test:backend": "./backend/mvnw -f backend/pom.xml verify",
+    "test:backend:unit": "./backend/mvnw -f backend/pom.xml test -Dtest='*Test,!*IntegrationTest,!*ApplicationTests'",
+    "coverage:backend": "./backend/mvnw -f backend/pom.xml test -Dtest='*Test,!*IntegrationTest,!*ApplicationTests' jacoco:report",
+    "lint:backend": "./backend/mvnw -f backend/pom.xml spotless:check checkstyle:check",
+    "format:backend": "./backend/mvnw -f backend/pom.xml spotless:apply",
+    "analyze:backend": "./backend/mvnw -f backend/pom.xml compile spotbugs:check",
+    "lint:frontend": "eslint \"frontend/src/**/*.{ts,tsx}\" --max-warnings=0",
+    "format:check": "prettier --check \"frontend/src/**/*.{ts,tsx,css}\"",
+    "format:write": "prettier --write \"frontend/src/**/*.{ts,tsx,css}\"",
+    "test:frontend": "vitest run --config vitest.config.ts",
+    "coverage:frontend": "vitest run --config vitest.config.ts --coverage",
+    "quality:all": "npm run format:check && npm run lint:frontend && npm run lint:backend && npm run analyze:backend && npm run coverage:frontend && npm run coverage:backend",
     "build": "npm --prefix frontend run build",
     "start": "docker compose up -d --build"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^7.18.0",
+    "@typescript-eslint/parser": "^7.18.0",
+    "@vitest/coverage-v8": "^2.1.9",
+    "eslint": "^8.57.1",
+    "eslint-config-prettier": "^9.1.2",
+    "eslint-plugin-react-hooks": "^4.6.2",
+    "eslint-plugin-react-refresh": "^0.4.26",
+    "jsdom": "^25.0.1",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.3",
+    "vitest": "^2.1.9"
   }
 }

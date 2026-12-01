@@ -1,0 +1,40 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Backend: Checkstyle & Spotless",
+      "type": "shell",
+      "command": "JAVA_HOME=/Users/sasha/.local/opt/temurin-21/jdk-21.0.6+7/Contents/Home ./backend/mvnw -f backend/pom.xml spotless:check checkstyle:check",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: SpotBugs Static Analysis",
+      "type": "shell",
+      "command": "JAVA_HOME=/Users/sasha/.local/opt/temurin-21/jdk-21.0.6+7/Contents/Home ./backend/mvnw -f backend/pom.xml compile spotbugs:check",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: Unit Tests + JaCoCo Coverage",
+      "type": "shell",
+      "command": "JAVA_HOME=/Users/sasha/.local/opt/temurin-21/jdk-21.0.6+7/Contents/Home ./backend/mvnw -f backend/pom.xml test -Dtest='*Test,!*IntegrationTest,!*ApplicationTests' jacoco:report",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Frontend: ESLint & Prettier",
+      "type": "shell",
+      "command": "PATH=/opt/homebrew/bin:$PATH npm run format:check && PATH=/opt/homebrew/bin:$PATH npm run lint:frontend",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Frontend: Vitest + Coverage",
+      "type": "shell",
+      "command": "PATH=/opt/homebrew/bin:$PATH npm run coverage:frontend",
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

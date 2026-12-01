@@ -86,10 +86,18 @@ export default function TechnicianRequestsPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-neutral-200">
-                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">Станок</th>
-                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">Клиент</th>
-                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">Статус</th>
-                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">Дата</th>
+                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
+                      Станок
+                    </th>
+                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">
+                      Клиент
+                    </th>
+                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
+                      Статус
+                    </th>
+                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">
+                      Дата
+                    </th>
                     <th className="text-right py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider" />
                   </tr>
                 </thead>
@@ -99,8 +107,12 @@ export default function TechnicianRequestsPage() {
                       key={request.id}
                       className="border-b border-neutral-100 last:border-0 hover:bg-neutral-50 transition-colors"
                     >
-                      <td className="py-3 px-4 font-medium text-neutral-900">{request.machine_name}</td>
-                      <td className="py-3 px-4 text-neutral-600 hidden sm:table-cell">{request.client_name}</td>
+                      <td className="py-3 px-4 font-medium text-neutral-900">
+                        {request.machine_name}
+                      </td>
+                      <td className="py-3 px-4 text-neutral-600 hidden sm:table-cell">
+                        {request.client_name}
+                      </td>
                       <td className="py-3 px-4">
                         <StatusBadge status={request.status} />
                       </td>
@@ -126,5 +138,3 @@ export default function TechnicianRequestsPage() {
     </AppLayout>
   );
 }
-
-

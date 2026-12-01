@@ -18,7 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "../shared/ui/Card";
 import { Modal } from "../shared/ui/Modal";
 import { Skeleton } from "../shared/ui/Skeleton";
 import { Textarea } from "../shared/ui/Textarea";
-import { formatDateTime } from "../shared/lib/utils";
+import { extractApiError, formatDateTime } from "../shared/lib/utils";
 import { auditApi, commentsApi, filesApi, requestsApi } from "../services/api";
 import { useAuth } from "../features/auth/model/auth";
 import type { Attachment, AuditLog, Comment, RepairRequest, Status } from "../shared/types";
@@ -94,27 +94,23 @@ export default function RequestDetailPage() {
       ]);
 
       setComments(
-        commentsResult.status === "fulfilled"
-          ? commentsResult.value
-          : requestData.comments ?? []
+        commentsResult.status === "fulfilled" ? commentsResult.value : (requestData.comments ?? [])
       );
       setAuditLog(
-        auditResult.status === "fulfilled"
-          ? auditResult.value
-          : requestData.audit_logs ?? []
+        auditResult.status === "fulfilled" ? auditResult.value : (requestData.audit_logs ?? [])
       );
       setAttachments(
         attachmentsResult.status === "fulfilled"
           ? attachmentsResult.value
-          : requestData.attachments ?? []
+          : (requestData.attachments ?? [])
       );
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error(error);
       setRequest(null);
       setComments([]);
       setAuditLog([]);
       setAttachments([]);
-      setLoadError(error.response?.data?.detail || "Не удалось загрузить заявку");
+      setLoadError(extractApiError(error, "Не удалось загрузить заявку"));
     } finally {
       setLoading(false);
     }
@@ -315,7 +311,9 @@ export default function RequestDetailPage() {
                   <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-neutral-400" />
                   <div>
                     <p className="text-xs text-neutral-500">Дата создания</p>
-                    <p className="font-medium text-neutral-900">{formatDateTime(request.created_at)}</p>
+                    <p className="font-medium text-neutral-900">
+                      {formatDateTime(request.created_at)}
+                    </p>
                   </div>
                 </div>
               </CardContent>
@@ -343,7 +341,9 @@ export default function RequestDetailPage() {
                       {request.assigned_technician_name.charAt(0)}
                     </div>
                     <div>
-                      <p className="font-medium text-neutral-900">{request.assigned_technician_name}</p>
+                      <p className="font-medium text-neutral-900">
+                        {request.assigned_technician_name}
+                      </p>
                       <p className="text-xs text-neutral-500">Техник</p>
                     </div>
                   </div>
@@ -561,5 +561,3 @@ export default function RequestDetailPage() {
     </AppLayout>
   );
 }
-
-

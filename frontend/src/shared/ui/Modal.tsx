@@ -16,13 +16,14 @@ export function Modal({
 }) {
   if (!open) return null;
 
-  const width =
-    size === "sm" ? "max-w-md" : size === "lg" ? "max-w-3xl" : "max-w-xl";
+  const width = size === "sm" ? "max-w-md" : size === "lg" ? "max-w-3xl" : "max-w-xl";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className={`relative w-full ${width} rounded-xl bg-white border border-neutral-200 shadow-xl`}>
+      <div
+        className={`relative w-full ${width} rounded-xl bg-white border border-neutral-200 shadow-xl`}
+      >
         <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-200">
           <h2 className="text-base font-semibold text-neutral-900">{title}</h2>
           <button
@@ -37,5 +38,3 @@ export function Modal({
     </div>
   );
 }
-
-

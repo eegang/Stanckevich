@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Wrench } from "lucide-react";
 import { useAuth } from "../features/auth/model/auth";
 import { authApi } from "../services/api";
+import { extractApiError } from "../shared/lib/utils";
 import { Button } from "../shared/ui/Button";
 import { Input } from "../shared/ui/Input";
 
@@ -62,8 +63,8 @@ export default function RegisterPage() {
       });
       login(response.user, response.token);
       navigate("/client/dashboard");
-    } catch (error: any) {
-      setFormError(error.response?.data?.detail || "Попробуйте снова");
+    } catch (error: unknown) {
+      setFormError(extractApiError(error, "Попробуйте снова"));
     } finally {
       setLoading(false);
     }
@@ -83,9 +84,7 @@ export default function RegisterPage() {
         <div className="bg-white rounded-xl border border-neutral-200 p-6 space-y-4">
           <div>
             <h2 className="text-lg font-semibold text-neutral-900">Создание аккаунта</h2>
-            <p className="text-sm text-neutral-500 mt-0.5">
-              Заполните данные вашей организации
-            </p>
+            <p className="text-sm text-neutral-500 mt-0.5">Заполните данные вашей организации</p>
           </div>
 
           {formError && (
@@ -165,5 +164,3 @@ export default function RegisterPage() {
     </div>
   );
 }
-
-

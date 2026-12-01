@@ -8,17 +8,15 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
-import ru.sfu.stankevich.domain.enums.NotificationType;
-
 import java.time.Instant;
 import java.util.UUID;
+import ru.sfu.stankevich.domain.enums.NotificationType;
 
 @Entity
 @Table(name = "notifications")
 public class Notification {
 
-    @Id
-    private UUID id;
+    @Id private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)

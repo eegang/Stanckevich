@@ -1,11 +1,10 @@
 package ru.sfu.stankevich.web.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import ru.sfu.stankevich.domain.Notification;
-import ru.sfu.stankevich.domain.enums.NotificationType;
-
 import java.time.Instant;
 import java.util.UUID;
+import ru.sfu.stankevich.domain.Notification;
+import ru.sfu.stankevich.domain.enums.NotificationType;
 
 public record NotificationDto(
         UUID id,
@@ -15,8 +14,7 @@ public record NotificationDto(
         String message,
         UUID requestId,
         @JsonProperty("is_read") boolean isRead,
-        Instant createdAt
-) {
+        Instant createdAt) {
     public static NotificationDto from(Notification n) {
         return new NotificationDto(
                 n.getId(),
@@ -26,7 +24,6 @@ public record NotificationDto(
                 n.getMessage(),
                 n.getRequest() != null ? n.getRequest().getId() : null,
                 n.isRead(),
-                n.getCreatedAt()
-        );
+                n.getCreatedAt());
     }
 }

@@ -1,0 +1,14 @@
+{
+  "recommendations": [
+    "vscjava.vscode-java-pack",
+    "vmware.vscode-boot-dev-pack",
+    "shengchen.vscode-checkstyle",
+    "dbaeumer.vscode-eslint",
+    "esbenp.prettier-vscode",
+    "EditorConfig.EditorConfig",
+    "sonarsource.sonarlint-vscode",
+    "vitest.explorer",
+    "eamodio.gitlens",
+    "bradlc.vscode-tailwindcss"
+  ]
+}

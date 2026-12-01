@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="ru"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuthService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Stankevich</a> &gt; <a href="index.source.html" class="el_package">ru.sfu.stankevich.service</a> &gt; <span class="el_source">AuthService.java</span></div><h1>AuthService.java</h1><pre class="source lang-java linenums">package ru.sfu.stankevich.service;
+
+import java.util.Locale;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.sfu.stankevich.domain.User;
+import ru.sfu.stankevich.domain.enums.Role;
+import ru.sfu.stankevich.error.ApiException;
+import ru.sfu.stankevich.repository.UserRepository;
+import ru.sfu.stankevich.security.JwtService;
+import ru.sfu.stankevich.web.dto.AuthResponse;
+import ru.sfu.stankevich.web.dto.LoginRequest;
+import ru.sfu.stankevich.web.dto.RegisterRequest;
+import ru.sfu.stankevich.web.dto.UserDto;
+
+@Service
+public class AuthService {
+
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
+
+    public AuthService(
+<span class="fc" id="L27">            UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {</span>
+<span class="fc" id="L28">        this.userRepository = userRepository;</span>
+<span class="fc" id="L29">        this.passwordEncoder = passwordEncoder;</span>
+<span class="fc" id="L30">        this.jwtService = jwtService;</span>
+<span class="fc" id="L31">    }</span>
+
+    @Transactional
+    public AuthResponse register(RegisterRequest request) {
+<span class="fc" id="L35">        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L36" title="All 2 branches covered.">        if (userRepository.existsByEmail(normalizedEmail)) {</span>
+<span class="fc" id="L37">            throw new ApiException(HttpStatus.BAD_REQUEST, &quot;Email already registered&quot;);</span>
+        }
+
+<span class="fc" id="L40">        User user = new User();</span>
+<span class="fc" id="L41">        user.setEmail(normalizedEmail);</span>
+<span class="fc" id="L42">        user.setPasswordHash(passwordEncoder.encode(request.password()));</span>
+<span class="fc" id="L43">        user.setFullName(request.fullName().trim());</span>
+<span class="fc" id="L44">        user.setCompanyName(trimToNull(request.companyName()));</span>
+<span class="fc" id="L45">        user.setPhone(trimToNull(request.phone()));</span>
+        // P1: Always force CLIENT role on public self-registration
+<span class="fc" id="L47">        user.setRole(Role.CLIENT);</span>
+<span class="fc" id="L48">        user.setActive(true);</span>
+
+<span class="fc" id="L50">        User saved = userRepository.save(user);</span>
+<span class="fc" id="L51">        String token = jwtService.generateToken(saved.getId());</span>
+<span class="fc" id="L52">        return new AuthResponse(UserDto.from(saved), token);</span>
+    }
+
+    @Transactional(readOnly = true)
+    public AuthResponse login(LoginRequest request) {
+<span class="fc" id="L57">        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);</span>
+<span class="fc" id="L58">        User user =</span>
+                userRepository
+<span class="fc" id="L60">                        .findByEmail(normalizedEmail)</span>
+<span class="fc" id="L61">                        .orElseThrow(</span>
+                                () -&gt;
+<span class="fc" id="L63">                                        new ApiException(</span>
+                                                HttpStatus.UNAUTHORIZED, &quot;Invalid credentials&quot;));
+
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {</span>
+<span class="fc" id="L67">            throw new ApiException(HttpStatus.UNAUTHORIZED, &quot;Invalid credentials&quot;);</span>
+        }
+
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        if (!user.isActive()) {</span>
+<span class="fc" id="L71">            throw new ApiException(HttpStatus.FORBIDDEN, &quot;User account is disabled&quot;);</span>
+        }
+
+<span class="fc" id="L74">        String token = jwtService.generateToken(user.getId());</span>
+<span class="fc" id="L75">        return new AuthResponse(UserDto.from(user), token);</span>
+    }
+
+    @Transactional(readOnly = true)
+    public UserDto getMe(UUID userId) {
+<span class="fc" id="L80">        User user =</span>
+                userRepository
+<span class="fc" id="L82">                        .findById(userId)</span>
+<span class="fc" id="L83">                        .orElseThrow(</span>
+                                () -&gt;
+<span class="fc" id="L85">                                        new ApiException(</span>
+                                                HttpStatus.UNAUTHORIZED,
+                                                &quot;User not found or inactive&quot;));
+<span class="fc bfc" id="L88" title="All 2 branches covered.">        if (!user.isActive()) {</span>
+<span class="fc" id="L89">            throw new ApiException(HttpStatus.UNAUTHORIZED, &quot;User not found or inactive&quot;);</span>
+        }
+<span class="fc" id="L91">        return UserDto.from(user);</span>
+    }
+
+    private String trimToNull(String value) {
+<span class="pc bpc" id="L95" title="1 of 2 branches missed.">        if (value == null) {</span>
+<span class="nc" id="L96">            return null;</span>
+        }
+<span class="fc" id="L98">        String trimmed = value.trim();</span>
+<span class="fc bfc" id="L99" title="All 2 branches covered.">        return trimmed.isEmpty() ? null : trimmed;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

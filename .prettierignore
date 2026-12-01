@@ -1,0 +1,10 @@
+node_modules
+frontend/node_modules
+frontend/dist
+frontend/coverage
+backend/target
+docs/openapi.json
+docs/module4/jacoco-report
+docs/module4/vitest-coverage
+package-lock.json
+frontend/package-lock.json

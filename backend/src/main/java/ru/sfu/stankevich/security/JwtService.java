@@ -4,19 +4,18 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
-import org.springframework.stereotype.Service;
-import ru.sfu.stankevich.config.AppProperties;
-
-import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.Optional;
 import java.util.UUID;
+import javax.crypto.SecretKey;
+import org.springframework.stereotype.Service;
+import ru.sfu.stankevich.config.AppProperties;
 
 @Service
-public class JwtService {
+public final class JwtService {
 
     private final SecretKey signingKey;
     private final long expirationMinutes;
@@ -40,11 +39,12 @@ public class JwtService {
 
     public Optional<UUID> extractUserId(String token) {
         try {
-            Claims claims = Jwts.parser()
-                    .verifyWith(signingKey)
-                    .build()
-                    .parseSignedClaims(token)
-                    .getPayload();
+            Claims claims =
+                    Jwts.parser()
+                            .verifyWith(signingKey)
+                            .build()
+                            .parseSignedClaims(token)
+                            .getPayload();
             String sub = claims.getSubject();
             if (sub == null || sub.isBlank()) {
                 return Optional.empty();

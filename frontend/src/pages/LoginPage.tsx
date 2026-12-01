@@ -4,6 +4,7 @@ import { Wrench } from "lucide-react";
 import { useAuth } from "../features/auth/model/auth";
 import { authApi } from "../services/api";
 import { ROLE_ROUTE } from "../shared/lib/constants";
+import { extractApiError } from "../shared/lib/utils";
 import { Button } from "../shared/ui/Button";
 import { Input } from "../shared/ui/Input";
 import type { Role } from "../shared/types";
@@ -41,8 +42,8 @@ function LoginForm() {
       const params = new URLSearchParams(location.search);
       const callbackUrl = params.get("callbackUrl");
       navigate(callbackUrl || ROLE_ROUTE[response.user.role as Role]);
-    } catch (error: any) {
-      setFormError(error.response?.data?.detail || "Проверьте данные");
+    } catch (error: unknown) {
+      setFormError(extractApiError(error, "Проверьте данные"));
     } finally {
       setLoading(false);
     }
@@ -62,9 +63,7 @@ function LoginForm() {
         <div className="bg-white rounded-xl border border-neutral-200 p-6 space-y-4">
           <div>
             <h2 className="text-lg font-semibold text-neutral-900">Вход</h2>
-            <p className="text-sm text-neutral-500 mt-0.5">
-              Введите данные для входа в систему
-            </p>
+            <p className="text-sm text-neutral-500 mt-0.5">Введите данные для входа в систему</p>
           </div>
 
           {formError && (
@@ -132,10 +131,10 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading...</div>}>
+    <Suspense
+      fallback={<div className="min-h-screen flex items-center justify-center">Loading...</div>}
+    >
       <LoginForm />
     </Suspense>
   );
 }
-
-

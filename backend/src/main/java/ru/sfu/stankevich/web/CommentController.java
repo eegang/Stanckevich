@@ -1,6 +1,8 @@
 package ru.sfu.stankevich.web;
 
 import jakarta.validation.Valid;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,9 +17,6 @@ import ru.sfu.stankevich.service.CommentService;
 import ru.sfu.stankevich.web.dto.CommentDto;
 import ru.sfu.stankevich.web.dto.CreateCommentPayload;
 
-import java.util.List;
-import java.util.UUID;
-
 @RestController
 @RequestMapping("/requests/{requestId}/comments")
 public class CommentController {
@@ -30,9 +29,7 @@ public class CommentController {
 
     @GetMapping
     public List<CommentDto> list(
-            @PathVariable UUID requestId,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @PathVariable UUID requestId, @AuthenticationPrincipal UserPrincipal currentUser) {
         return commentService.listForRequest(requestId, currentUser);
     }
 
@@ -41,8 +38,7 @@ public class CommentController {
     public CommentDto create(
             @PathVariable UUID requestId,
             @Valid @RequestBody CreateCommentPayload payload,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @AuthenticationPrincipal UserPrincipal currentUser) {
         return commentService.create(requestId, payload, currentUser);
     }
 }
