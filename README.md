@@ -55,6 +55,13 @@
   pre-commit install
   pre-commit run --all-files
   ```
+- **Миграции БД (Flyway) и резервное копирование (PostgreSQL):**
+  ```bash
+  npm run db:migrate          # накат миграций V001..V004 из migrations/
+  npm run db:info             # статус миграций (flyway_schema_history)
+  npm run db:backup:full      # полное резервное копирование (pg_dump -Fc)
+  npm run db:restore:verify   # проверка восстановления в чистую БД
+  ```
 - **Frontend (React.js + Axios):** базовый URL сервера задаётся переменной окружения `VITE_API_URL` (по умолчанию `http://localhost:8080/api`); запуск в режиме разработки выполняется из `frontend/` командой `npm run dev`.
 
 ## Процесс командной разработки и релизы
@@ -88,3 +95,11 @@
 - Отчёт о линтинге, форматировании и статическом анализе: [`docs/module4/quality_report.md`](docs/module4/quality_report.md)
 - Отчёт о тестировании и покрытии (JaCoCo и Vitest): [`docs/module4/test_coverage_report.md`](docs/module4/test_coverage_report.md)
 - Применение ИИ-ассистентов и анализ рисков: [`docs/module4/ai_usage_and_risks.md`](docs/module4/ai_usage_and_risks.md)
+
+### 6. База данных, миграции, транзакции и резервное копирование (Модуль 5)
+- ADR выбора инструмента миграций (Flyway): [`docs/adr/002_migration_tool.md`](docs/adr/002_migration_tool.md)
+- Цепочка SQL-миграций (`V001`–`V004`): [`migrations/`](migrations/) (конфигурация: [`flyway.conf`](flyway.conf))
+- Словарь данных (таблицы, столбцы, перечисления, `COMMENT ON`): [`docs/module5/data-dictionary.md`](docs/module5/data-dictionary.md)
+- Демонстрация транзакций и уровней изоляции: [`docs/module5/transactions_demo/README.md`](docs/module5/transactions_demo/README.md)
+- Инструкция по резервному копированию и восстановлению (3-2-1, RPO/RTO): [`docs/module5/backup_instructions.md`](docs/module5/backup_instructions.md)
+- Протокол проверки восстановления: [`docs/module5/backup_check.md`](docs/module5/backup_check.md)
