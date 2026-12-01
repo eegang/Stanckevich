@@ -60,7 +60,7 @@ public class CommentService {
         return comments.stream().map(CommentDto::from).toList();
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public CommentDto create(
             UUID requestId, CreateCommentPayload payload, UserPrincipal currentUser) {
         RepairRequest request =

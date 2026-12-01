@@ -19,6 +19,12 @@
     "test:frontend": "vitest run --config vitest.config.ts",
     "coverage:frontend": "vitest run --config vitest.config.ts --coverage",
     "quality:all": "npm run format:check && npm run lint:frontend && npm run lint:backend && npm run analyze:backend && npm run coverage:frontend && npm run coverage:backend",
+    "db:up": "docker compose up -d postgres",
+    "db:migrate": "DB_URL=jdbc:postgresql://localhost:5432/stankevich DB_USER=stankevich DB_PASSWORD=stankevich ./backend/mvnw -f backend/pom.xml flyway:migrate",
+    "db:info": "DB_URL=jdbc:postgresql://localhost:5432/stankevich DB_USER=stankevich DB_PASSWORD=stankevich ./backend/mvnw -f backend/pom.xml flyway:info",
+    "db:backup:full": "./scripts/backup_full.sh",
+    "db:backup:daily": "./scripts/backup_daily.sh",
+    "db:restore:verify": "./scripts/restore_verify.sh",
     "build": "npm --prefix frontend run build",
     "start": "docker compose up -d --build"
   },

@@ -19,7 +19,7 @@ skinparam arrow {
     FontSize 11
 }
 
-title ER-диаграмма базы данных ИС «Stankevich» (PostgreSQL, 3НФ)
+title ER-диаграмма базы данных ИС «Stankevich» (PostgreSQL 16, 3НФ)
 
 entity "users\n(Пользователи)" as users {
     * **id** : UUID <<PK>>
@@ -31,18 +31,18 @@ entity "users\n(Пользователи)" as users {
     phone : VARCHAR(30)
     * role : VARCHAR(20)
     * is_active : BOOLEAN
-    * created_at : TIMESTAMP
-    * updated_at : TIMESTAMP
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
 }
 
 entity "machines\n(Станочное оборудование)" as machines {
     * **id** : UUID <<PK>>
     --
     * **owner_id** : UUID <<FK>>
-    * serial_number : VARCHAR(100) <<UNIQUE>>
+    serial_number : VARCHAR(100) <<UQ(owner_id, serial_number)>>
     * machine_name : VARCHAR(150)
     * machine_type : VARCHAR(100)
-    * created_at : TIMESTAMP
+    * created_at : TIMESTAMPTZ
 }
 
 entity "repair_requests\n(Заявки на ремонт и ТО)" as requests {
@@ -55,8 +55,8 @@ entity "repair_requests\n(Заявки на ремонт и ТО)" as requests {
     * description : TEXT
     * status : VARCHAR(20)
     internal_notes : TEXT
-    * created_at : TIMESTAMP
-    * updated_at : TIMESTAMP
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
 }
 
 entity "comments\n(Комментарии)" as comments {
@@ -66,7 +66,7 @@ entity "comments\n(Комментарии)" as comments {
     * **author_id** : UUID <<FK>>
     * body : TEXT
     * is_internal : BOOLEAN
-    * created_at : TIMESTAMP
+    * created_at : TIMESTAMPTZ
 }
 
 entity "attachments\n(Вложения / Фото)" as attachments {
@@ -77,7 +77,7 @@ entity "attachments\n(Вложения / Фото)" as attachments {
     * file_type : VARCHAR(100)
     * file_size : INTEGER
     * url : VARCHAR(500)
-    * created_at : TIMESTAMP
+    * created_at : TIMESTAMPTZ
 }
 
 entity "audit_logs\n(Журнал аудита)" as audit_logs {
@@ -91,7 +91,7 @@ entity "audit_logs\n(Журнал аудита)" as audit_logs {
     old_value : TEXT
     new_value : TEXT
     comment : TEXT
-    * created_at : TIMESTAMP
+    * created_at : TIMESTAMPTZ
 }
 
 entity "notifications\n(Уведомления)" as notifications {
@@ -103,23 +103,23 @@ entity "notifications\n(Уведомления)" as notifications {
     * title : VARCHAR(200)
     * message : TEXT
     * is_read : BOOLEAN
-    * created_at : TIMESTAMP
+    * created_at : TIMESTAMPTZ
 }
 
-users ||--o{ machines : "владеет\n(owner_id)"
-users ||--o{ requests : "создаёт\n(client_id)"
-users |o--o{ requests : "исполняет\n(assigned_to)"
-machines ||--o{ requests : "обслуживается в\n(machine_id)"
+users ||--o{ machines : "владеет (owner_id)\n[ON DELETE RESTRICT]"
+users ||--o{ requests : "создаёт (client_id)\n[ON DELETE RESTRICT]"
+users |o--o{ requests : "исполняет (assigned_to)\n[ON DELETE SET NULL]"
+machines ||--o{ requests : "обслуживается в (machine_id)\n[ON DELETE RESTRICT]"
 
-requests ||--o{ comments : "содержит\n(request_id)"
-users ||--o{ comments : "пишет\n(author_id)"
+requests ||--o{ comments : "содержит (request_id)\n[ON DELETE CASCADE]"
+users ||--o{ comments : "пишет (author_id)\n[ON DELETE RESTRICT]"
 
-requests ||--o{ attachments : "включает файлы\n(request_id)"
+requests ||--o{ attachments : "включает файлы (request_id)\n[ON DELETE CASCADE]"
 
-requests ||--o{ audit_logs : "логируется в\n(request_id)"
-users ||--o{ audit_logs : "выполняет действие\n(performed_by)"
+requests ||--o{ audit_logs : "логируется в (request_id)\n[ON DELETE CASCADE]"
+users ||--o{ audit_logs : "выполняет действие (performed_by)\n[ON DELETE RESTRICT]"
 
-users ||--o{ notifications : "получает\n(user_id)"
-requests |o--o{ notifications : "генерирует\n(request_id)"
+users ||--o{ notifications : "получает (user_id)\n[ON DELETE CASCADE]"
+requests |o--o{ notifications : "генерирует (request_id)\n[ON DELETE SET NULL]"
 
 @enduml

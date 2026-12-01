@@ -178,7 +178,7 @@ public class RequestService {
         return RequestDetailDto.from(request, attachments, comments, auditLogs);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public RequestDto create(CreateRequestPayload payload, UserPrincipal currentUser) {
         User client =
                 userRepository
@@ -227,7 +227,7 @@ public class RequestService {
      * @param currentUser текущий пользователь (клиентам изменение запрещено)
      * @return обновлённая заявка
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public RequestDto patch(UUID id, UpdateRequestPayload payload, UserPrincipal currentUser) {
         RepairRequest request = loadAuthorizedRequest(id, currentUser);
 
@@ -280,7 +280,7 @@ public class RequestService {
         return RequestDto.from(saved);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public RequestDto assign(UUID id, AssignTechnicianPayload payload, UserPrincipal currentUser) {
         if (currentUser.role() != Role.MANAGER) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only managers can assign technicians");
@@ -340,7 +340,7 @@ public class RequestService {
      * @param currentUser текущий пользователь (техник или менеджер)
      * @return обновлённая заявка
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public RequestDto updateStatus(
             UUID id, UpdateStatusPayload payload, UserPrincipal currentUser) {
         RepairRequest request = loadAuthorizedRequest(id, currentUser);
