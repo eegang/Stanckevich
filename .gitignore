@@ -10,14 +10,10 @@
 /frontend/vite.log
 /frontend/vite.err.log
 
-# Backend artifacts
-/backend/venv
-/backend/pgdata
-/backend/uploads
-/backend/__pycache__
+# Backend artifacts (Spring Boot / Maven)
+/backend/target/
+/backend/uploads/
 /backend/*.log
-**/__pycache__/
-*.pyc
 
 # Misc
 .DS_Store
@@ -29,4 +25,3 @@ yarn-error.log*
 
 # Environment files
 .env*
-!/backend/.env.example

@@ -3,6 +3,35 @@
 Все значимые изменения проекта «Stankevich» фиксируются в данном файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), а версионирование следует принципам [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.2.0] - 2026-12-01
+
+Миграция серверной части ИС «Stankevich» с Python (FastAPI) на **Java 21 + Spring Boot 3.4.5**, нормализация схемы БД до 3НФ через Flyway и исправление замечаний по безопасности и бизнес-логике.
+
+### Added
+- **Backend (Spring Boot, `#STA-6`…`#STA-10`):**
+  - Каркас Spring Boot 3.4.5 (Maven Wrapper, Java 21), конфигурация `application.yml`, глобальный обработчик ошибок `{"detail": "..."}` и `GET /api/health`.
+  - Миграции Flyway `V1__init_schema.sql` (3НФ с таблицей `machines`) и `V2__seed_demo_users.sql` (4 демо-пользователя с BCrypt cost 10).
+  - Stateless-аутентификация и RBAC через Spring Security + JWT HS256 (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`).
+  - Полный жизненный цикл заявок (`/api/requests`, `/stats`, `/{id}`, `PATCH`, `/assign`, `/status`), комментарии (`/comments`), загрузка и раздача вложений (`/upload`, `/attachments`, `/uploads/**`), журнал аудита (`/audit`), уведомления (`/notifications/**`) и пользователи (`/users/**`).
+- **Тестирование и документация (`#STA-11`, `#STA-12`):**
+  - Юнит-тесты (`StatusTransitionPolicyTest`, `AccessPolicyTest`, `StatusStatsDtoTest`) и интеграционные контрактные тесты (`ApiContractIntegrationTest`).
+  - Multi-stage `backend/Dockerfile`, обновлённый `docker-compose.yml` (PostgreSQL 16 + Backend) и `docs/adr/003_spring_boot_migration.md`.
+  - Актуализированная спецификация OpenAPI 3.0 (`docs/openapi.json`) и `springdoc-openapi` Swagger UI (`/api/swagger-ui.html`).
+
+### Changed
+- Базовый URL API во фронтенде (`frontend/src/shared/api/client.ts`, `frontend/vite.config.ts`) переведён с `http://localhost:8000` на `http://localhost:8080/api`.
+- Обновлены корневые скрипты в `package.json` и инструкции запуска в `README.md`.
+
+### Security & Fixed
+- **P1:** `POST /api/auth/register` игнорирует переданное поле `role` и всегда назначает роль `client`.
+- **P2:** `GET /api/users` возвращает `403` для клиентов, только свою запись для техников и полный список для менеджеров.
+- **P3–P4:** `PATCH /api/requests/{id}` проверяет переходы через `StatusTransitionPolicy`, а `POST /api/requests/{id}/assign` запрещает назначение на заявки в статусе `done`.
+- **P5:** `GET /api/requests` проверяет параметр `sort` по белому списку (`created_at`, `updated_at`, `status`, `machine_name`).
+- **P6:** `POST /api/requests/{id}/upload` ограничивает размер файла (10 МБ) и MIME-тип (`image/jpeg`, `image/png`, `image/webp`, `application/pdf`).
+
+### Removed
+- Удалён устаревший прототип бэкенда на Python/FastAPI и PowerShell-скрипты `scripts/*.ps1`.
+
 ## [0.1.0] - 2026-11-29
 
 Первый учебный функциональный релиз проекта «Stankevich», включающий базовую серверную и клиентскую инфраструктуру, проектную документацию и настроенный процесс командной разработки.

@@ -16,5 +16,25 @@ services:
       timeout: 5s
       retries: 10
 
+  backend:
+    build:
+      context: ./backend
+    container_name: stankevich-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/stankevich
+      SPRING_DATASOURCE_USERNAME: stankevich
+      SPRING_DATASOURCE_PASSWORD: stankevich
+      JWT_SECRET: ${JWT_SECRET:-stankevich-dev-secret-key-at-least-32-bytes-long-change-in-prod}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      UPLOAD_DIR: /app/uploads
+    ports:
+      - "8080:8080"
+    volumes:
+      - uploads:/app/uploads
+
 volumes:
   pgdata:
+  uploads:
