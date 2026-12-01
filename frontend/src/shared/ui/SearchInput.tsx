@@ -25,5 +25,3 @@ export function SearchInput({
     </div>
   );
 }
-
-

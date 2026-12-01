@@ -1,11 +1,10 @@
 package ru.sfu.stankevich.web.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import ru.sfu.stankevich.domain.User;
-import ru.sfu.stankevich.domain.enums.Role;
-
 import java.time.Instant;
 import java.util.UUID;
+import ru.sfu.stankevich.domain.User;
+import ru.sfu.stankevich.domain.enums.Role;
 
 public record UserDto(
         UUID id,
@@ -15,8 +14,7 @@ public record UserDto(
         String phone,
         Role role,
         @JsonProperty("is_active") boolean isActive,
-        Instant createdAt
-) {
+        Instant createdAt) {
     public static UserDto from(User user) {
         return new UserDto(
                 user.getId(),
@@ -26,7 +24,6 @@ public record UserDto(
                 user.getPhone(),
                 user.getRole(),
                 user.isActive(),
-                user.getCreatedAt()
-        );
+                user.getCreatedAt());
     }
 }

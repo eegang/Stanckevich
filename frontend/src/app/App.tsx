@@ -16,11 +16,11 @@ import ManagerUsersPage from "../pages/ManagerUsersPage";
 
 function PrivateRoute({ children, allowedRole }: { children: ReactElement; allowedRole: string }) {
   const { isAuthenticated, user } = useAuth();
-  
+
   if (!isAuthenticated) {
     return <Navigate to="/login" />;
   }
-  
+
   if (user?.role !== allowedRole) {
     const routeMap: Record<string, string> = {
       client: "/client/dashboard",
@@ -29,7 +29,7 @@ function PrivateRoute({ children, allowedRole }: { children: ReactElement; allow
     };
     return <Navigate to={user ? routeMap[user.role] || "/login" : "/login"} />;
   }
-  
+
   return children;
 }
 
@@ -72,7 +72,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        
+
         <Route
           path="/client/dashboard"
           element={
@@ -105,7 +105,7 @@ export default function App() {
             </PrivateRoute>
           }
         />
-        
+
         <Route
           path="/manager/dashboard"
           element={
@@ -138,7 +138,7 @@ export default function App() {
             </PrivateRoute>
           }
         />
-        
+
         <Route
           path="/technician/dashboard"
           element={
@@ -163,10 +163,9 @@ export default function App() {
             </PrivateRoute>
           }
         />
-        
+
         <Route path="*" element={<Navigate to="/login" />} />
       </Routes>
     </BrowserRouter>
   );
 }
-

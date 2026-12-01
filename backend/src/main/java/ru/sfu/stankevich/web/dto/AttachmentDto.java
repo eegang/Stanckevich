@@ -1,9 +1,8 @@
 package ru.sfu.stankevich.web.dto;
 
-import ru.sfu.stankevich.domain.Attachment;
-
 import java.time.Instant;
 import java.util.UUID;
+import ru.sfu.stankevich.domain.Attachment;
 
 public record AttachmentDto(
         UUID id,
@@ -12,8 +11,7 @@ public record AttachmentDto(
         String fileType,
         int fileSize,
         String url,
-        Instant createdAt
-) {
+        Instant createdAt) {
     public static AttachmentDto from(Attachment a) {
         return new AttachmentDto(
                 a.getId(),
@@ -22,7 +20,6 @@ public record AttachmentDto(
                 a.getFileType(),
                 a.getFileSize(),
                 a.getUrl(),
-                a.getCreatedAt()
-        );
+                a.getCreatedAt());
     }
 }

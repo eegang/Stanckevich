@@ -1,5 +1,16 @@
 package ru.sfu.stankevich.service;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,33 +28,18 @@ import ru.sfu.stankevich.security.UserPrincipal;
 import ru.sfu.stankevich.web.dto.AttachmentDto;
 import ru.sfu.stankevich.web.dto.AuditLogDto;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-
 @Service
 public class AttachmentService {
 
-    private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
-            "image/jpeg",
-            "image/png",
-            "image/webp",
-            "application/pdf"
-    );
+    private static final Set<String> ALLOWED_CONTENT_TYPES =
+            Set.of("image/jpeg", "image/png", "image/webp", "application/pdf");
 
-    private static final Map<String, String> EXTENSION_BY_MIME = Map.of(
-            "image/jpeg", ".jpg",
-            "image/png", ".png",
-            "image/webp", ".webp",
-            "application/pdf", ".pdf"
-    );
+    private static final Map<String, String> EXTENSION_BY_MIME =
+            Map.of(
+                    "image/jpeg", ".jpg",
+                    "image/png", ".png",
+                    "image/webp", ".webp",
+                    "application/pdf", ".pdf");
 
     private final Path uploadDir;
     private final AttachmentRepository attachmentRepository;
@@ -60,9 +56,9 @@ public class AttachmentService {
             RepairRequestRepository requestRepository,
             UserRepository userRepository,
             AccessPolicy accessPolicy,
-            AuditService auditService
-    ) {
-        this.uploadDir = Paths.get(properties.getStorage().getUploadDir()).toAbsolutePath().normalize();
+            AuditService auditService) {
+        this.uploadDir =
+                Paths.get(properties.getStorage().getUploadDir()).toAbsolutePath().normalize();
         this.attachmentRepository = attachmentRepository;
         this.auditLogRepository = auditLogRepository;
         this.requestRepository = requestRepository;
@@ -73,8 +69,11 @@ public class AttachmentService {
 
     @Transactional
     public AttachmentDto upload(UUID requestId, MultipartFile file, UserPrincipal currentUser) {
-        RepairRequest request = requestRepository.findWithRelationsById(requestId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+        RepairRequest request =
+                requestRepository
+                        .findWithRelationsById(requestId)
+                        .orElseThrow(
+                                () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
         accessPolicy.checkCanView(currentUser, request);
 
         if (file == null || file.isEmpty()) {
@@ -82,11 +81,12 @@ public class AttachmentService {
         }
 
         String contentType = file.getContentType();
-        if (contentType == null || !ALLOWED_CONTENT_TYPES.contains(contentType.toLowerCase())) {
+        if (contentType == null
+                || !ALLOWED_CONTENT_TYPES.contains(contentType.toLowerCase(Locale.ROOT))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported file type");
         }
 
-        String normalizedMime = contentType.toLowerCase();
+        String normalizedMime = contentType.toLowerCase(Locale.ROOT);
         String extension = extractSafeExtension(file.getOriginalFilename(), normalizedMime);
         String uniqueFilename = UUID.randomUUID() + extension;
 
@@ -105,7 +105,8 @@ public class AttachmentService {
 
         Attachment attachment = new Attachment();
         attachment.setRequest(request);
-        attachment.setFileName(file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown");
+        attachment.setFileName(
+                file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown");
         attachment.setFileType(normalizedMime);
         attachment.setFileSize((int) file.getSize());
         attachment.setUrl("/uploads/" + uniqueFilename);
@@ -120,32 +121,35 @@ public class AttachmentService {
                 null,
                 null,
                 Map.of("file_name", saved.getFileName(), "url", saved.getUrl()),
-                null
-        );
+                null);
 
         return AttachmentDto.from(saved);
     }
 
     @Transactional(readOnly = true)
     public List<AttachmentDto> listAttachments(UUID requestId, UserPrincipal currentUser) {
-        RepairRequest request = requestRepository.findWithRelationsById(requestId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+        RepairRequest request =
+                requestRepository
+                        .findWithRelationsById(requestId)
+                        .orElseThrow(
+                                () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
         accessPolicy.checkCanView(currentUser, request);
 
-        return attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(requestId)
-                .stream()
+        return attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(requestId).stream()
                 .map(AttachmentDto::from)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public List<AuditLogDto> listAuditLogs(UUID requestId, UserPrincipal currentUser) {
-        RepairRequest request = requestRepository.findWithRelationsById(requestId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+        RepairRequest request =
+                requestRepository
+                        .findWithRelationsById(requestId)
+                        .orElseThrow(
+                                () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
         accessPolicy.checkCanView(currentUser, request);
 
-        return auditLogRepository.findAllByRequestIdOrderByCreatedAtDesc(requestId)
-                .stream()
+        return auditLogRepository.findAllByRequestIdOrderByCreatedAtDesc(requestId).stream()
                 .map(AuditLogDto::from)
                 .toList();
     }
@@ -154,7 +158,7 @@ public class AttachmentService {
         if (originalFilename != null) {
             int dot = originalFilename.lastIndexOf('.');
             if (dot >= 0 && dot < originalFilename.length() - 1) {
-                String ext = originalFilename.substring(dot).toLowerCase();
+                String ext = originalFilename.substring(dot).toLowerCase(Locale.ROOT);
                 if (ext.matches("^\\.[a-z0-9]{1,8}$")) {
                     return ext;
                 }

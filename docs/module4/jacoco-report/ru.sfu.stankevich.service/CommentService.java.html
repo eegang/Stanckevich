@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="ru"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CommentService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Stankevich</a> &gt; <a href="index.source.html" class="el_package">ru.sfu.stankevich.service</a> &gt; <span class="el_source">CommentService.java</span></div><h1>CommentService.java</h1><pre class="source lang-java linenums">package ru.sfu.stankevich.service;
+
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.sfu.stankevich.domain.Comment;
+import ru.sfu.stankevich.domain.RepairRequest;
+import ru.sfu.stankevich.domain.User;
+import ru.sfu.stankevich.domain.enums.Role;
+import ru.sfu.stankevich.error.ApiException;
+import ru.sfu.stankevich.repository.CommentRepository;
+import ru.sfu.stankevich.repository.RepairRequestRepository;
+import ru.sfu.stankevich.repository.UserRepository;
+import ru.sfu.stankevich.security.UserPrincipal;
+import ru.sfu.stankevich.web.dto.CommentDto;
+import ru.sfu.stankevich.web.dto.CreateCommentPayload;
+
+@Service
+public class CommentService {
+
+    private final CommentRepository commentRepository;
+    private final RepairRequestRepository requestRepository;
+    private final UserRepository userRepository;
+    private final AccessPolicy accessPolicy;
+    private final AuditService auditService;
+    private final NotificationService notificationService;
+
+    public CommentService(
+            CommentRepository commentRepository,
+            RepairRequestRepository requestRepository,
+            UserRepository userRepository,
+            AccessPolicy accessPolicy,
+            AuditService auditService,
+<span class="fc" id="L36">            NotificationService notificationService) {</span>
+<span class="fc" id="L37">        this.commentRepository = commentRepository;</span>
+<span class="fc" id="L38">        this.requestRepository = requestRepository;</span>
+<span class="fc" id="L39">        this.userRepository = userRepository;</span>
+<span class="fc" id="L40">        this.accessPolicy = accessPolicy;</span>
+<span class="fc" id="L41">        this.auditService = auditService;</span>
+<span class="fc" id="L42">        this.notificationService = notificationService;</span>
+<span class="fc" id="L43">    }</span>
+
+    @Transactional(readOnly = true)
+    public List&lt;CommentDto&gt; listForRequest(UUID requestId, UserPrincipal currentUser) {
+<span class="fc" id="L47">        RepairRequest request =</span>
+                requestRepository
+<span class="fc" id="L49">                        .findWithRelationsById(requestId)</span>
+<span class="fc" id="L50">                        .orElseThrow(</span>
+<span class="nc" id="L51">                                () -&gt; new ApiException(HttpStatus.NOT_FOUND, &quot;Request not found&quot;));</span>
+<span class="fc" id="L52">        accessPolicy.checkCanView(currentUser, request);</span>
+
+        List&lt;Comment&gt; comments =
+<span class="fc bfc" id="L55" title="All 2 branches covered.">                currentUser.role() == Role.CLIENT</span>
+<span class="fc" id="L56">                        ? commentRepository.findAllByRequestIdAndInternalFalseOrderByCreatedAtAsc(</span>
+                                requestId)
+<span class="fc" id="L58">                        : commentRepository.findAllByRequestIdOrderByCreatedAtAsc(requestId);</span>
+
+<span class="fc" id="L60">        return comments.stream().map(CommentDto::from).toList();</span>
+    }
+
+    @Transactional
+    public CommentDto create(
+            UUID requestId, CreateCommentPayload payload, UserPrincipal currentUser) {
+<span class="fc" id="L66">        RepairRequest request =</span>
+                requestRepository
+<span class="fc" id="L68">                        .findWithRelationsById(requestId)</span>
+<span class="fc" id="L69">                        .orElseThrow(</span>
+<span class="nc" id="L70">                                () -&gt; new ApiException(HttpStatus.NOT_FOUND, &quot;Request not found&quot;));</span>
+<span class="fc" id="L71">        accessPolicy.checkCanView(currentUser, request);</span>
+
+<span class="pc bpc" id="L73" title="1 of 4 branches missed.">        if (payload.requestId() != null &amp;&amp; !payload.requestId().equals(requestId)) {</span>
+<span class="fc" id="L74">            throw new ApiException(HttpStatus.BAD_REQUEST, &quot;Request ID mismatch&quot;);</span>
+        }
+
+<span class="fc" id="L77">        User author =</span>
+                userRepository
+<span class="fc" id="L79">                        .findById(currentUser.id())</span>
+<span class="fc" id="L80">                        .orElseThrow(</span>
+                                () -&gt;
+<span class="nc" id="L82">                                        new ApiException(</span>
+                                                HttpStatus.UNAUTHORIZED,
+                                                &quot;User not found or inactive&quot;));
+
+<span class="pc bpc" id="L86" title="2 of 4 branches missed.">        boolean internal = payload.isInternal() &amp;&amp; currentUser.role() != Role.CLIENT;</span>
+
+<span class="fc" id="L88">        Comment comment = new Comment();</span>
+<span class="fc" id="L89">        comment.setRequest(request);</span>
+<span class="fc" id="L90">        comment.setAuthor(author);</span>
+<span class="fc" id="L91">        comment.setBody(payload.body().trim());</span>
+<span class="fc" id="L92">        comment.setInternal(internal);</span>
+
+<span class="fc" id="L94">        Comment saved = commentRepository.save(comment);</span>
+<span class="fc" id="L95">        auditService.log(request, author, &quot;comment_added&quot;, null, null, null, null, null);</span>
+<span class="fc" id="L96">        notificationService.notifyCommentParticipants(request, author, internal);</span>
+
+<span class="fc" id="L98">        return CommentDto.from(saved);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

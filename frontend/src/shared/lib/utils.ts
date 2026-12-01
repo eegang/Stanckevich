@@ -23,3 +23,12 @@ export function formatDateTime(date: string | Date): string {
   });
 }
 
+export function extractApiError(error: unknown, fallback: string): string {
+  if (typeof error === "object" && error !== null && "response" in error) {
+    const response = (error as { response?: { data?: { detail?: unknown } } }).response;
+    if (typeof response?.data?.detail === "string" && response.data.detail.trim().length > 0) {
+      return response.data.detail;
+    }
+  }
+  return fallback;
+}

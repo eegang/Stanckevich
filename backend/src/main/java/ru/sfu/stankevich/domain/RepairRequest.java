@@ -9,17 +9,15 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-import ru.sfu.stankevich.domain.enums.RequestStatus;
-
 import java.time.Instant;
 import java.util.UUID;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
 
 @Entity
 @Table(name = "repair_requests")
 public class RepairRequest {
 
-    @Id
-    private UUID id;
+    @Id private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "client_id", nullable = false)

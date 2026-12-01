@@ -68,9 +68,7 @@ export function NotificationBell() {
     if (!notification.is_read) {
       try {
         const updated = await notificationsApi.markRead(notification.id);
-        setNotifications((prev) =>
-          prev.map((item) => (item.id === updated.id ? updated : item))
-        );
+        setNotifications((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       } catch (error) {
         console.error(error);
       }
@@ -179,5 +177,3 @@ export function NotificationBell() {
     </div>
   );
 }
-
-

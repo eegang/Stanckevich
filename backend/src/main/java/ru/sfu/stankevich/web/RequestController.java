@@ -3,6 +3,7 @@ package ru.sfu.stankevich.web;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
@@ -27,8 +28,6 @@ import ru.sfu.stankevich.web.dto.StatusStatsDto;
 import ru.sfu.stankevich.web.dto.UpdateRequestPayload;
 import ru.sfu.stankevich.web.dto.UpdateStatusPayload;
 
-import java.util.UUID;
-
 @RestController
 @RequestMapping("/requests")
 @Validated
@@ -50,25 +49,22 @@ public class RequestController {
             @RequestParam(defaultValue = "desc") String order,
             @RequestParam(name = "client_id", required = false) UUID clientId,
             @RequestParam(name = "assigned_to", required = false) UUID assignedTo,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
-        return requestService.list(page, limit, status, search, sort, order, clientId, assignedTo, currentUser);
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+        return requestService.list(
+                page, limit, status, search, sort, order, clientId, assignedTo, currentUser);
     }
 
     @GetMapping("/stats")
     public StatusStatsDto stats(
             @RequestParam(name = "filter_id", required = false) UUID filterId,
             @RequestParam(name = "filter_type", required = false) String filterType,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @AuthenticationPrincipal UserPrincipal currentUser) {
         return requestService.getStats(filterId, filterType, currentUser);
     }
 
     @GetMapping("/{id}")
     public RequestDetailDto getById(
-            @PathVariable UUID id,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @PathVariable UUID id, @AuthenticationPrincipal UserPrincipal currentUser) {
         return requestService.getById(id, currentUser);
     }
 
@@ -76,8 +72,7 @@ public class RequestController {
     @ResponseStatus(HttpStatus.CREATED)
     public RequestDto create(
             @Valid @RequestBody CreateRequestPayload payload,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @AuthenticationPrincipal UserPrincipal currentUser) {
         return requestService.create(payload, currentUser);
     }
 
@@ -85,8 +80,7 @@ public class RequestController {
     public RequestDto patch(
             @PathVariable UUID id,
             @Valid @RequestBody UpdateRequestPayload payload,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @AuthenticationPrincipal UserPrincipal currentUser) {
         return requestService.patch(id, payload, currentUser);
     }
 
@@ -94,8 +88,7 @@ public class RequestController {
     public RequestDto assign(
             @PathVariable UUID id,
             @Valid @RequestBody AssignTechnicianPayload payload,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @AuthenticationPrincipal UserPrincipal currentUser) {
         return requestService.assign(id, payload, currentUser);
     }
 
@@ -103,8 +96,7 @@ public class RequestController {
     public RequestDto updateStatus(
             @PathVariable UUID id,
             @Valid @RequestBody UpdateStatusPayload payload,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
+            @AuthenticationPrincipal UserPrincipal currentUser) {
         return requestService.updateStatus(id, payload, currentUser);
     }
 }

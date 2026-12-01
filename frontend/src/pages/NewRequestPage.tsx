@@ -102,15 +102,12 @@ export default function NewRequestPage() {
           to="/client/requests"
           className="inline-flex items-center gap-1.5 text-sm text-neutral-500 hover:text-neutral-900 transition-colors"
         >
-          <ArrowLeft className="h-4 w-4" />
-          К списку заявок
+          <ArrowLeft className="h-4 w-4" />К списку заявок
         </Link>
 
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Новая заявка</h1>
-          <p className="text-sm text-neutral-500 mt-0.5">
-            Опишите проблему и приложите фотографии
-          </p>
+          <p className="text-sm text-neutral-500 mt-0.5">Опишите проблему и приложите фотографии</p>
         </div>
 
         <Card>
@@ -229,5 +226,3 @@ export default function NewRequestPage() {
     </AppLayout>
   );
 }
-
-

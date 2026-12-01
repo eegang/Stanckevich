@@ -1,0 +1,411 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="ru"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RequestService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Stankevich</a> &gt; <a href="index.source.html" class="el_package">ru.sfu.stankevich.service</a> &gt; <span class="el_source">RequestService.java</span></div><h1>RequestService.java</h1><pre class="source lang-java linenums">package ru.sfu.stankevich.service;
+
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.sfu.stankevich.domain.Machine;
+import ru.sfu.stankevich.domain.RepairRequest;
+import ru.sfu.stankevich.domain.User;
+import ru.sfu.stankevich.domain.enums.NotificationType;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
+import ru.sfu.stankevich.domain.enums.Role;
+import ru.sfu.stankevich.error.ApiException;
+import ru.sfu.stankevich.repository.AttachmentRepository;
+import ru.sfu.stankevich.repository.AuditLogRepository;
+import ru.sfu.stankevich.repository.CommentRepository;
+import ru.sfu.stankevich.repository.MachineRepository;
+import ru.sfu.stankevich.repository.RepairRequestRepository;
+import ru.sfu.stankevich.repository.RepairRequestSpecifications;
+import ru.sfu.stankevich.repository.UserRepository;
+import ru.sfu.stankevich.security.UserPrincipal;
+import ru.sfu.stankevich.web.dto.AssignTechnicianPayload;
+import ru.sfu.stankevich.web.dto.AttachmentDto;
+import ru.sfu.stankevich.web.dto.AuditLogDto;
+import ru.sfu.stankevich.web.dto.CommentDto;
+import ru.sfu.stankevich.web.dto.CreateRequestPayload;
+import ru.sfu.stankevich.web.dto.PageMetaDto;
+import ru.sfu.stankevich.web.dto.PageResponse;
+import ru.sfu.stankevich.web.dto.RequestDetailDto;
+import ru.sfu.stankevich.web.dto.RequestDto;
+import ru.sfu.stankevich.web.dto.StatusStatsDto;
+import ru.sfu.stankevich.web.dto.UpdateRequestPayload;
+import ru.sfu.stankevich.web.dto.UpdateStatusPayload;
+
+@Service
+public class RequestService {
+
+<span class="fc" id="L47">    private static final Map&lt;String, String&gt; SORT_WHITELIST =</span>
+<span class="fc" id="L48">            Map.of(</span>
+                    &quot;created_at&quot;, &quot;createdAt&quot;,
+                    &quot;updated_at&quot;, &quot;updatedAt&quot;,
+                    &quot;status&quot;, &quot;status&quot;,
+                    &quot;machine_name&quot;, &quot;machine.machineName&quot;);
+
+    private final RepairRequestRepository requestRepository;
+    private final MachineRepository machineRepository;
+    private final UserRepository userRepository;
+    private final CommentRepository commentRepository;
+    private final AttachmentRepository attachmentRepository;
+    private final AuditLogRepository auditLogRepository;
+    private final AccessPolicy accessPolicy;
+    private final StatusTransitionPolicy statusTransitionPolicy;
+    private final AuditService auditService;
+    private final NotificationService notificationService;
+
+    public RequestService(
+            RepairRequestRepository requestRepository,
+            MachineRepository machineRepository,
+            UserRepository userRepository,
+            CommentRepository commentRepository,
+            AttachmentRepository attachmentRepository,
+            AuditLogRepository auditLogRepository,
+            AccessPolicy accessPolicy,
+            StatusTransitionPolicy statusTransitionPolicy,
+            AuditService auditService,
+<span class="fc" id="L75">            NotificationService notificationService) {</span>
+<span class="fc" id="L76">        this.requestRepository = requestRepository;</span>
+<span class="fc" id="L77">        this.machineRepository = machineRepository;</span>
+<span class="fc" id="L78">        this.userRepository = userRepository;</span>
+<span class="fc" id="L79">        this.commentRepository = commentRepository;</span>
+<span class="fc" id="L80">        this.attachmentRepository = attachmentRepository;</span>
+<span class="fc" id="L81">        this.auditLogRepository = auditLogRepository;</span>
+<span class="fc" id="L82">        this.accessPolicy = accessPolicy;</span>
+<span class="fc" id="L83">        this.statusTransitionPolicy = statusTransitionPolicy;</span>
+<span class="fc" id="L84">        this.auditService = auditService;</span>
+<span class="fc" id="L85">        this.notificationService = notificationService;</span>
+<span class="fc" id="L86">    }</span>
+
+    @Transactional(readOnly = true)
+    public PageResponse&lt;RequestDto&gt; list(
+            int page,
+            int limit,
+            RequestStatus status,
+            String search,
+            String sortField,
+            String order,
+            UUID clientId,
+            UUID assignedTo,
+            UserPrincipal currentUser) {
+<span class="fc" id="L99">        String mappedSort = SORT_WHITELIST.get(sortField);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        if (mappedSort == null) {</span>
+<span class="fc" id="L101">            throw new ApiException(HttpStatus.BAD_REQUEST, &quot;Invalid sort field&quot;);</span>
+        }
+        Sort.Direction direction;
+<span class="fc bfc" id="L104" title="All 2 branches covered.">        if (&quot;asc&quot;.equalsIgnoreCase(order)) {</span>
+<span class="fc" id="L105">            direction = Sort.Direction.ASC;</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">        } else if (&quot;desc&quot;.equalsIgnoreCase(order)) {</span>
+<span class="fc" id="L107">            direction = Sort.Direction.DESC;</span>
+        } else {
+<span class="fc" id="L109">            throw new ApiException(HttpStatus.BAD_REQUEST, &quot;Invalid sort order&quot;);</span>
+        }
+
+<span class="fc" id="L112">        Pageable pageable = PageRequest.of(page - 1, limit, Sort.by(direction, mappedSort));</span>
+<span class="fc" id="L113">        Specification&lt;RepairRequest&gt; spec =</span>
+<span class="fc" id="L114">                RepairRequestSpecifications.withFilters(</span>
+                        currentUser, status, search, clientId, assignedTo);
+<span class="fc" id="L116">        Page&lt;RepairRequest&gt; result = requestRepository.findAll(spec, pageable);</span>
+<span class="fc" id="L117">        List&lt;RequestDto&gt; items = result.getContent().stream().map(RequestDto::from).toList();</span>
+<span class="fc" id="L118">        long total = result.getTotalElements();</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">        int pages = total == 0 ? 0 : (int) Math.ceil((double) total / limit);</span>
+
+<span class="fc" id="L121">        return new PageResponse&lt;&gt;(items, new PageMetaDto(page, limit, total, pages));</span>
+    }
+
+    @Transactional(readOnly = true)
+    public StatusStatsDto getStats(UUID filterId, String filterType, UserPrincipal currentUser) {
+<span class="fc" id="L126">        UUID clientId = null;</span>
+<span class="fc" id="L127">        UUID assignedTo = null;</span>
+
+<span class="fc bfc" id="L129" title="All 2 branches covered.">        if (currentUser.role() == Role.CLIENT) {</span>
+<span class="fc" id="L130">            clientId = currentUser.id();</span>
+<span class="pc bpc" id="L131" title="1 of 2 branches missed.">        } else if (currentUser.role() == Role.TECHNICIAN) {</span>
+<span class="nc" id="L132">            assignedTo = currentUser.id();</span>
+<span class="pc bpc" id="L133" title="2 of 4 branches missed.">        } else if (filterId != null &amp;&amp; filterType != null) {</span>
+<span class="pc bpc" id="L134" title="1 of 2 branches missed.">            if (&quot;client&quot;.equals(filterType)) {</span>
+<span class="nc" id="L135">                clientId = filterId;</span>
+<span class="pc bpc" id="L136" title="1 of 2 branches missed.">            } else if (&quot;technician&quot;.equals(filterType)) {</span>
+<span class="nc" id="L137">                assignedTo = filterId;</span>
+            } else {
+<span class="fc" id="L139">                throw new ApiException(HttpStatus.BAD_REQUEST, &quot;Invalid filter_type&quot;);</span>
+            }
+        }
+
+<span class="fc" id="L143">        Map&lt;RequestStatus, Long&gt; counts = new EnumMap&lt;&gt;(RequestStatus.class);</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        for (Object[] row : requestRepository.countGroupedByStatus(clientId, assignedTo)) {</span>
+<span class="fc" id="L145">            counts.put((RequestStatus) row[0], ((Number) row[1]).longValue());</span>
+<span class="fc" id="L146">        }</span>
+<span class="fc" id="L147">        return StatusStatsDto.fromMap(counts);</span>
+    }
+
+    /**
+     * Возвращает детальную карточку заявки с вложениями, комментариями и журналом аудита.
+     *
+     * @param id идентификатор заявки
+     * @param currentUser текущий пользователь (для клиента скрываются внутренние комментарии)
+     * @return детальное представление заявки
+     */
+    @Transactional(readOnly = true)
+    public RequestDetailDto getById(UUID id, UserPrincipal currentUser) {
+<span class="fc" id="L159">        RepairRequest request = loadAuthorizedRequest(id, currentUser);</span>
+
+<span class="fc" id="L161">        List&lt;AttachmentDto&gt; attachments =</span>
+<span class="fc" id="L162">                attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(id).stream()</span>
+<span class="fc" id="L163">                        .map(AttachmentDto::from)</span>
+<span class="fc" id="L164">                        .toList();</span>
+
+        List&lt;CommentDto&gt; comments =
+<span class="pc bpc" id="L167" title="1 of 2 branches missed.">                (currentUser.role() == Role.CLIENT</span>
+                                ? commentRepository
+<span class="fc" id="L169">                                        .findAllByRequestIdAndInternalFalseOrderByCreatedAtAsc(id)</span>
+<span class="nc" id="L170">                                : commentRepository.findAllByRequestIdOrderByCreatedAtAsc(id))</span>
+<span class="fc" id="L171">                        .stream().map(CommentDto::from).toList();</span>
+
+<span class="fc" id="L173">        List&lt;AuditLogDto&gt; auditLogs =</span>
+<span class="fc" id="L174">                auditLogRepository.findAllByRequestIdOrderByCreatedAtDesc(id).stream()</span>
+<span class="fc" id="L175">                        .map(AuditLogDto::from)</span>
+<span class="fc" id="L176">                        .toList();</span>
+
+<span class="fc" id="L178">        return RequestDetailDto.from(request, attachments, comments, auditLogs);</span>
+    }
+
+    @Transactional
+    public RequestDto create(CreateRequestPayload payload, UserPrincipal currentUser) {
+<span class="fc" id="L183">        User client =</span>
+                userRepository
+<span class="fc" id="L185">                        .findById(currentUser.id())</span>
+<span class="fc" id="L186">                        .orElseThrow(</span>
+                                () -&gt;
+<span class="nc" id="L188">                                        new ApiException(</span>
+                                                HttpStatus.UNAUTHORIZED,
+                                                &quot;User not found or inactive&quot;));
+
+<span class="fc" id="L192">        String serial = trimToNull(payload.serialNumber());</span>
+        Machine machine;
+<span class="pc bpc" id="L194" title="1 of 2 branches missed.">        if (serial != null) {</span>
+<span class="fc" id="L195">            machine =</span>
+                    machineRepository
+<span class="fc" id="L197">                            .findByOwnerIdAndSerialNumber(client.getId(), serial)</span>
+<span class="pc" id="L198">                            .orElseGet(() -&gt; createMachine(client, payload, serial));</span>
+        } else {
+<span class="nc" id="L200">            machine = createMachine(client, payload, null);</span>
+        }
+
+<span class="fc" id="L203">        RepairRequest request = new RepairRequest();</span>
+<span class="fc" id="L204">        request.setClient(client);</span>
+<span class="fc" id="L205">        request.setMachine(machine);</span>
+<span class="fc" id="L206">        request.setContactPerson(payload.contactPerson().trim());</span>
+<span class="fc" id="L207">        request.setDescription(payload.description().trim());</span>
+<span class="fc" id="L208">        request.setStatus(RequestStatus.NEW);</span>
+
+<span class="fc" id="L210">        RepairRequest saved = requestRepository.save(request);</span>
+
+<span class="fc" id="L212">        String message =</span>
+<span class="fc" id="L213">                client.getFullName() + &quot; created request '&quot; + machine.getMachineName() + &quot;'&quot;;</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">        for (User manager : userRepository.findAllByRoleAndActiveTrue(Role.MANAGER)) {</span>
+<span class="fc" id="L215">            notificationService.create(</span>
+                    manager, NotificationType.REQUEST_CREATED, &quot;New request&quot;, message, saved);
+<span class="fc" id="L217">        }</span>
+
+<span class="fc" id="L219">        return RequestDto.from(saved);</span>
+    }
+
+    /**
+     * Частично обновляет заявку (статус через машину состояний, назначение техника, заметки).
+     *
+     * @param id идентификатор заявки
+     * @param payload изменяемые поля
+     * @param currentUser текущий пользователь (клиентам изменение запрещено)
+     * @return обновлённая заявка
+     */
+    @Transactional
+    public RequestDto patch(UUID id, UpdateRequestPayload payload, UserPrincipal currentUser) {
+<span class="fc" id="L232">        RepairRequest request = loadAuthorizedRequest(id, currentUser);</span>
+
+<span class="pc bpc" id="L234" title="1 of 2 branches missed.">        if (currentUser.role() == Role.CLIENT) {</span>
+<span class="fc" id="L235">            throw new ApiException(HttpStatus.FORBIDDEN, &quot;Clients cannot update requests&quot;);</span>
+        }
+
+<span class="nc" id="L238">        User actor = userRepository.getReferenceById(currentUser.id());</span>
+<span class="nc" id="L239">        Map&lt;String, Object&gt; oldValues = new LinkedHashMap&lt;&gt;();</span>
+<span class="nc" id="L240">        Map&lt;String, Object&gt; newValues = new LinkedHashMap&lt;&gt;();</span>
+
+<span class="nc bnc" id="L242" title="All 4 branches missed.">        if (payload.status() != null &amp;&amp; payload.status() != request.getStatus()) {</span>
+            // P3: Enforce state machine even on PATCH
+<span class="nc" id="L244">            statusTransitionPolicy.validate(request.getStatus(), payload.status(), null);</span>
+<span class="nc" id="L245">            oldValues.put(&quot;status&quot;, request.getStatus().getValue());</span>
+<span class="nc" id="L246">            newValues.put(&quot;status&quot;, payload.status().getValue());</span>
+<span class="nc" id="L247">            request.setStatus(payload.status());</span>
+        }
+
+<span class="nc bnc" id="L250" title="All 2 branches missed.">        if (payload.assignedTo() != null) {</span>
+<span class="nc bnc" id="L251" title="All 2 branches missed.">            if (currentUser.role() != Role.MANAGER) {</span>
+<span class="nc" id="L252">                throw new ApiException(</span>
+                        HttpStatus.FORBIDDEN, &quot;Only managers can assign technicians&quot;);
+            }
+<span class="nc" id="L255">            User technician =</span>
+                    userRepository
+<span class="nc" id="L257">                            .findByIdAndRoleAndActiveTrue(payload.assignedTo(), Role.TECHNICIAN)</span>
+<span class="nc" id="L258">                            .orElseThrow(</span>
+                                    () -&gt;
+<span class="nc" id="L260">                                            new ApiException(</span>
+                                                    HttpStatus.NOT_FOUND, &quot;Technician not found&quot;));
+            UUID previousId =
+<span class="nc bnc" id="L263" title="All 2 branches missed.">                    request.getAssignedTo() != null ? request.getAssignedTo().getId() : null;</span>
+<span class="nc bnc" id="L264" title="All 2 branches missed.">            oldValues.put(&quot;assigned_to&quot;, previousId != null ? previousId.toString() : null);</span>
+<span class="nc" id="L265">            newValues.put(&quot;assigned_to&quot;, technician.getId().toString());</span>
+<span class="nc" id="L266">            request.setAssignedTo(technician);</span>
+        }
+
+<span class="nc bnc" id="L269" title="All 2 branches missed.">        if (payload.internalNotes() != null) {</span>
+<span class="nc" id="L270">            oldValues.put(&quot;internal_notes&quot;, request.getInternalNotes());</span>
+<span class="nc" id="L271">            newValues.put(&quot;internal_notes&quot;, payload.internalNotes());</span>
+<span class="nc" id="L272">            request.setInternalNotes(payload.internalNotes());</span>
+        }
+
+<span class="nc" id="L275">        RepairRequest saved = requestRepository.save(request);</span>
+<span class="nc bnc" id="L276" title="All 2 branches missed.">        if (!newValues.isEmpty()) {</span>
+<span class="nc" id="L277">            auditService.log(</span>
+                    saved, actor, &quot;request_updated&quot;, null, null, oldValues, newValues, null);
+        }
+<span class="nc" id="L280">        return RequestDto.from(saved);</span>
+    }
+
+    @Transactional
+    public RequestDto assign(UUID id, AssignTechnicianPayload payload, UserPrincipal currentUser) {
+<span class="fc bfc" id="L285" title="All 2 branches covered.">        if (currentUser.role() != Role.MANAGER) {</span>
+<span class="fc" id="L286">            throw new ApiException(HttpStatus.FORBIDDEN, &quot;Only managers can assign technicians&quot;);</span>
+        }
+
+<span class="fc" id="L289">        RepairRequest request =</span>
+                requestRepository
+<span class="fc" id="L291">                        .findWithRelationsById(id)</span>
+<span class="fc" id="L292">                        .orElseThrow(</span>
+<span class="nc" id="L293">                                () -&gt; new ApiException(HttpStatus.NOT_FOUND, &quot;Request not found&quot;));</span>
+
+        // P4: Cannot assign technician to a completed request
+<span class="pc bpc" id="L296" title="1 of 2 branches missed.">        if (request.getStatus() == RequestStatus.DONE) {</span>
+<span class="fc" id="L297">            throw new ApiException(</span>
+                    HttpStatus.BAD_REQUEST, &quot;Cannot assign technician to a completed request&quot;);
+        }
+
+<span class="nc" id="L301">        User technician =</span>
+                userRepository
+<span class="nc" id="L303">                        .findByIdAndRoleAndActiveTrue(payload.technicianId(), Role.TECHNICIAN)</span>
+<span class="nc" id="L304">                        .orElseThrow(</span>
+                                () -&gt;
+<span class="nc" id="L306">                                        new ApiException(</span>
+                                                HttpStatus.NOT_FOUND, &quot;Technician not found&quot;));
+
+        String previousAssignee =
+<span class="nc bnc" id="L310" title="All 2 branches missed.">                request.getAssignedTo() != null ? request.getAssignedTo().getId().toString() : null;</span>
+<span class="nc" id="L311">        request.setAssignedTo(technician);</span>
+<span class="nc" id="L312">        request.setStatus(RequestStatus.IN_PROGRESS);</span>
+
+<span class="nc" id="L314">        RepairRequest saved = requestRepository.save(request);</span>
+<span class="nc" id="L315">        User actor = userRepository.getReferenceById(currentUser.id());</span>
+
+<span class="nc" id="L317">        Map&lt;String, Object&gt; oldValue = new LinkedHashMap&lt;&gt;();</span>
+<span class="nc" id="L318">        oldValue.put(&quot;assigned_to&quot;, previousAssignee);</span>
+<span class="nc" id="L319">        Map&lt;String, Object&gt; newValue = new LinkedHashMap&lt;&gt;();</span>
+<span class="nc" id="L320">        newValue.put(&quot;assigned_to&quot;, technician.getId().toString());</span>
+<span class="nc" id="L321">        newValue.put(&quot;status&quot;, RequestStatus.IN_PROGRESS.getValue());</span>
+
+<span class="nc" id="L323">        auditService.log(saved, actor, &quot;assigned&quot;, null, null, oldValue, newValue, null);</span>
+
+<span class="nc" id="L325">        notificationService.create(</span>
+                technician,
+                NotificationType.TECHNICIAN_ASSIGNED,
+                &quot;You were assigned to a request&quot;,
+<span class="nc" id="L329">                &quot;You were assigned to '&quot; + saved.getMachine().getMachineName() + &quot;'&quot;,</span>
+                saved);
+
+<span class="nc" id="L332">        return RequestDto.from(saved);</span>
+    }
+
+    /**
+     * Переводит заявку в следующий статус с проверкой машины состояний, аудитом и уведомлением.
+     *
+     * @param id идентификатор заявки
+     * @param payload целевой статус и опциональный комментарий
+     * @param currentUser текущий пользователь (техник или менеджер)
+     * @return обновлённая заявка
+     */
+    @Transactional
+    public RequestDto updateStatus(
+            UUID id, UpdateStatusPayload payload, UserPrincipal currentUser) {
+<span class="fc" id="L346">        RepairRequest request = loadAuthorizedRequest(id, currentUser);</span>
+
+<span class="pc bpc" id="L348" title="1 of 2 branches missed.">        if (currentUser.role() == Role.CLIENT) {</span>
+<span class="nc" id="L349">            throw new ApiException(HttpStatus.FORBIDDEN, &quot;Clients cannot change request status&quot;);</span>
+        }
+
+<span class="fc" id="L352">        RequestStatus oldStatus = request.getStatus();</span>
+<span class="fc" id="L353">        RequestStatus nextStatus = payload.status();</span>
+<span class="fc" id="L354">        statusTransitionPolicy.validate(oldStatus, nextStatus, payload.comment());</span>
+
+<span class="fc" id="L356">        request.setStatus(nextStatus);</span>
+<span class="fc" id="L357">        RepairRequest saved = requestRepository.save(request);</span>
+<span class="fc" id="L358">        User actor = userRepository.getReferenceById(currentUser.id());</span>
+
+<span class="fc" id="L360">        auditService.log(</span>
+                saved,
+                actor,
+                &quot;status_change&quot;,
+<span class="fc" id="L364">                oldStatus.getValue(),</span>
+<span class="fc" id="L365">                nextStatus.getValue(),</span>
+                null,
+                null,
+<span class="fc" id="L368">                trimToNull(payload.comment()));</span>
+
+<span class="fc" id="L370">        notificationService.create(</span>
+<span class="fc" id="L371">                saved.getClient(),</span>
+                NotificationType.STATUS_CHANGED,
+                &quot;Request status changed&quot;,
+                &quot;Request '&quot;
+<span class="fc" id="L375">                        + saved.getMachine().getMachineName()</span>
+                        + &quot;' moved to '&quot;
+<span class="fc" id="L377">                        + nextStatus.getValue()</span>
+                        + &quot;'&quot;,
+                saved);
+
+<span class="fc" id="L381">        return RequestDto.from(saved);</span>
+    }
+
+    private RepairRequest loadAuthorizedRequest(UUID id, UserPrincipal currentUser) {
+<span class="fc" id="L385">        RepairRequest request =</span>
+                requestRepository
+<span class="fc" id="L387">                        .findWithRelationsById(id)</span>
+<span class="fc" id="L388">                        .orElseThrow(</span>
+<span class="nc" id="L389">                                () -&gt; new ApiException(HttpStatus.NOT_FOUND, &quot;Request not found&quot;));</span>
+<span class="fc" id="L390">        accessPolicy.checkCanView(currentUser, request);</span>
+<span class="fc" id="L391">        return request;</span>
+    }
+
+    private Machine createMachine(User owner, CreateRequestPayload payload, String serial) {
+<span class="nc" id="L395">        Machine machine = new Machine();</span>
+<span class="nc" id="L396">        machine.setOwner(owner);</span>
+<span class="nc" id="L397">        machine.setMachineName(payload.machineName().trim());</span>
+<span class="nc" id="L398">        machine.setMachineType(payload.machineType().trim());</span>
+<span class="nc" id="L399">        machine.setSerialNumber(serial);</span>
+<span class="nc" id="L400">        return machineRepository.save(machine);</span>
+    }
+
+    private String trimToNull(String value) {
+<span class="pc bpc" id="L404" title="1 of 2 branches missed.">        if (value == null) {</span>
+<span class="nc" id="L405">            return null;</span>
+        }
+<span class="fc" id="L407">        String trimmed = value.trim();</span>
+<span class="pc bpc" id="L408" title="1 of 2 branches missed.">        return trimmed.isEmpty() ? null : trimmed;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

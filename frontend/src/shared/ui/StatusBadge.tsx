@@ -2,13 +2,7 @@ import { STATUS_CONFIG } from "../lib/constants";
 import { cn } from "../lib/utils";
 import type { Status } from "../types";
 
-export function StatusBadge({
-  status,
-  size = "sm",
-}: {
-  status: Status;
-  size?: "sm" | "md";
-}) {
+export function StatusBadge({ status, size = "sm" }: { status: Status; size?: "sm" | "md" }) {
   const config = STATUS_CONFIG[status];
 
   return (
@@ -25,5 +19,3 @@ export function StatusBadge({
     </span>
   );
 }
-
-

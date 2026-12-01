@@ -51,8 +51,18 @@ export default function TechnicianDashboard() {
       icon: Clock,
       color: STATUS_CONFIG.in_progress.color,
     },
-    { key: "paused" as const, label: "На паузе", icon: PauseCircle, color: STATUS_CONFIG.paused.color },
-    { key: "done" as const, label: "Выполнено", icon: CheckCircle, color: STATUS_CONFIG.done.color },
+    {
+      key: "paused" as const,
+      label: "На паузе",
+      icon: PauseCircle,
+      color: STATUS_CONFIG.paused.color,
+    },
+    {
+      key: "done" as const,
+      label: "Выполнено",
+      icon: CheckCircle,
+      color: STATUS_CONFIG.done.color,
+    },
   ];
 
   return (
@@ -76,7 +86,9 @@ export default function TechnicianDashboard() {
                 <CardHeader className="pb-2">
                   <div className="flex items-center gap-2">
                     <card.icon className="h-4 w-4" style={{ color: card.color }} />
-                    <CardTitle className="text-sm font-medium text-neutral-600">{card.label}</CardTitle>
+                    <CardTitle className="text-sm font-medium text-neutral-600">
+                      {card.label}
+                    </CardTitle>
                   </div>
                 </CardHeader>
                 <CardContent>
@@ -129,9 +141,12 @@ export default function TechnicianDashboard() {
                     className="flex items-center justify-between p-4 rounded-lg border border-neutral-100 hover:bg-neutral-50 hover:border-neutral-200 transition-all"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-neutral-900 truncate">{request.machine_name}</p>
+                      <p className="text-sm font-medium text-neutral-900 truncate">
+                        {request.machine_name}
+                      </p>
                       <p className="text-xs text-neutral-500 mt-0.5">
-                        {request.client_name} · {request.machine_type} · {formatDate(request.created_at)}
+                        {request.client_name} · {request.machine_type} ·{" "}
+                        {formatDate(request.created_at)}
                       </p>
                     </div>
                     <div className="flex items-center gap-3 ml-4 shrink-0">
@@ -148,5 +163,3 @@ export default function TechnicianDashboard() {
     </AppLayout>
   );
 }
-
-

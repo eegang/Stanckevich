@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="ru"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuditLogDto.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Stankevich</a> &gt; <a href="index.source.html" class="el_package">ru.sfu.stankevich.web.dto</a> &gt; <span class="el_source">AuditLogDto.java</span></div><h1>AuditLogDto.java</h1><pre class="source lang-java linenums">package ru.sfu.stankevich.web.dto;
+
+import java.time.Instant;
+import java.util.UUID;
+import ru.sfu.stankevich.domain.AuditLog;
+import ru.sfu.stankevich.domain.enums.Role;
+
+<span class="nc" id="L8">public record AuditLogDto(</span>
+        UUID id,
+        UUID requestId,
+        AuditActorDto actor,
+        String action,
+        String oldStatus,
+        String newStatus,
+        String oldValue,
+        String newValue,
+        String comment,
+        Instant createdAt) {
+<span class="nc" id="L19">    public record AuditActorDto(String fullName, Role role) {}</span>
+
+    public static AuditLogDto from(AuditLog log) {
+<span class="nc" id="L22">        return new AuditLogDto(</span>
+<span class="nc" id="L23">                log.getId(),</span>
+<span class="nc" id="L24">                log.getRequest().getId(),</span>
+                new AuditActorDto(
+<span class="nc" id="L26">                        log.getPerformedBy().getFullName(), log.getPerformedBy().getRole()),</span>
+<span class="nc" id="L27">                log.getAction(),</span>
+<span class="nc" id="L28">                log.getOldStatus(),</span>
+<span class="nc" id="L29">                log.getNewStatus(),</span>
+<span class="nc" id="L30">                log.getOldValue(),</span>
+<span class="nc" id="L31">                log.getNewValue(),</span>
+<span class="nc" id="L32">                log.getComment(),</span>
+<span class="nc" id="L33">                log.getCreatedAt());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

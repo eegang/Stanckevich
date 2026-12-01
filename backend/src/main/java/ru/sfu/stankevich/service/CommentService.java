@@ -1,5 +1,7 @@
 package ru.sfu.stankevich.service;
 
+import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,9 +16,6 @@ import ru.sfu.stankevich.repository.UserRepository;
 import ru.sfu.stankevich.security.UserPrincipal;
 import ru.sfu.stankevich.web.dto.CommentDto;
 import ru.sfu.stankevich.web.dto.CreateCommentPayload;
-
-import java.util.List;
-import java.util.UUID;
 
 @Service
 public class CommentService {
@@ -34,8 +33,7 @@ public class CommentService {
             UserRepository userRepository,
             AccessPolicy accessPolicy,
             AuditService auditService,
-            NotificationService notificationService
-    ) {
+            NotificationService notificationService) {
         this.commentRepository = commentRepository;
         this.requestRepository = requestRepository;
         this.userRepository = userRepository;
@@ -46,29 +44,44 @@ public class CommentService {
 
     @Transactional(readOnly = true)
     public List<CommentDto> listForRequest(UUID requestId, UserPrincipal currentUser) {
-        RepairRequest request = requestRepository.findWithRelationsById(requestId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+        RepairRequest request =
+                requestRepository
+                        .findWithRelationsById(requestId)
+                        .orElseThrow(
+                                () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
         accessPolicy.checkCanView(currentUser, request);
 
-        List<Comment> comments = currentUser.role() == Role.CLIENT
-                ? commentRepository.findAllByRequestIdAndInternalFalseOrderByCreatedAtAsc(requestId)
-                : commentRepository.findAllByRequestIdOrderByCreatedAtAsc(requestId);
+        List<Comment> comments =
+                currentUser.role() == Role.CLIENT
+                        ? commentRepository.findAllByRequestIdAndInternalFalseOrderByCreatedAtAsc(
+                                requestId)
+                        : commentRepository.findAllByRequestIdOrderByCreatedAtAsc(requestId);
 
         return comments.stream().map(CommentDto::from).toList();
     }
 
     @Transactional
-    public CommentDto create(UUID requestId, CreateCommentPayload payload, UserPrincipal currentUser) {
-        RepairRequest request = requestRepository.findWithRelationsById(requestId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+    public CommentDto create(
+            UUID requestId, CreateCommentPayload payload, UserPrincipal currentUser) {
+        RepairRequest request =
+                requestRepository
+                        .findWithRelationsById(requestId)
+                        .orElseThrow(
+                                () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
         accessPolicy.checkCanView(currentUser, request);
 
         if (payload.requestId() != null && !payload.requestId().equals(requestId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Request ID mismatch");
         }
 
-        User author = userRepository.findById(currentUser.id())
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User not found or inactive"));
+        User author =
+                userRepository
+                        .findById(currentUser.id())
+                        .orElseThrow(
+                                () ->
+                                        new ApiException(
+                                                HttpStatus.UNAUTHORIZED,
+                                                "User not found or inactive"));
 
         boolean internal = payload.isInternal() && currentUser.role() != Role.CLIENT;
 

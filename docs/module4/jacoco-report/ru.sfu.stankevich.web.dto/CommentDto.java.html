@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="ru"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CommentDto.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Stankevich</a> &gt; <a href="index.source.html" class="el_package">ru.sfu.stankevich.web.dto</a> &gt; <span class="el_source">CommentDto.java</span></div><h1>CommentDto.java</h1><pre class="source lang-java linenums">package ru.sfu.stankevich.web.dto;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.Instant;
+import java.util.UUID;
+import ru.sfu.stankevich.domain.Comment;
+import ru.sfu.stankevich.domain.enums.Role;
+
+<span class="fc" id="L9">public record CommentDto(</span>
+        UUID id,
+        UUID requestId,
+        CommentAuthorDto author,
+        String body,
+        @JsonProperty(&quot;is_internal&quot;) boolean isInternal,
+        Instant createdAt) {
+<span class="fc" id="L16">    public record CommentAuthorDto(UUID id, String fullName, Role role) {}</span>
+
+    public static CommentDto from(Comment c) {
+<span class="fc" id="L19">        return new CommentDto(</span>
+<span class="fc" id="L20">                c.getId(),</span>
+<span class="fc" id="L21">                c.getRequest().getId(),</span>
+                new CommentAuthorDto(
+<span class="fc" id="L23">                        c.getAuthor().getId(),</span>
+<span class="fc" id="L24">                        c.getAuthor().getFullName(),</span>
+<span class="fc" id="L25">                        c.getAuthor().getRole()),</span>
+<span class="fc" id="L26">                c.getBody(),</span>
+<span class="fc" id="L27">                c.isInternal(),</span>
+<span class="fc" id="L28">                c.getCreatedAt());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

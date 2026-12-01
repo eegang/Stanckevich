@@ -2,13 +2,12 @@ package ru.sfu.stankevich.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import ru.sfu.stankevich.domain.AuditLog;
 import ru.sfu.stankevich.domain.RepairRequest;
 import ru.sfu.stankevich.domain.User;
 import ru.sfu.stankevich.repository.AuditLogRepository;
-
-import java.util.Map;
 
 @Service
 public class AuditService {
@@ -29,8 +28,7 @@ public class AuditService {
             String newStatus,
             Map<String, ?> oldValue,
             Map<String, ?> newValue,
-            String comment
-    ) {
+            String comment) {
         AuditLog entry = new AuditLog();
         entry.setRequest(request);
         entry.setPerformedBy(performedBy);

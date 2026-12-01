@@ -49,10 +49,7 @@ export default function ManagerDashboard() {
     load();
   }, []);
 
-  const technicians = useMemo(
-    () => users.filter((user) => user.role === "technician"),
-    [users]
-  );
+  const technicians = useMemo(() => users.filter((user) => user.role === "technician"), [users]);
 
   const techWorkload = useMemo(
     () =>
@@ -73,7 +70,12 @@ export default function ManagerDashboard() {
       icon: Clock,
       color: STATUS_CONFIG.in_progress.color,
     },
-    { key: "paused" as const, label: "На паузе", icon: PauseCircle, color: STATUS_CONFIG.paused.color },
+    {
+      key: "paused" as const,
+      label: "На паузе",
+      icon: PauseCircle,
+      color: STATUS_CONFIG.paused.color,
+    },
     { key: "done" as const, label: "Готово", icon: CheckCircle, color: STATUS_CONFIG.done.color },
   ];
 
@@ -98,7 +100,9 @@ export default function ManagerDashboard() {
                 <CardHeader className="pb-2">
                   <div className="flex items-center gap-2">
                     <card.icon className="h-4 w-4" style={{ color: card.color }} />
-                    <CardTitle className="text-sm font-medium text-neutral-600">{card.label}</CardTitle>
+                    <CardTitle className="text-sm font-medium text-neutral-600">
+                      {card.label}
+                    </CardTitle>
                   </div>
                 </CardHeader>
                 <CardContent>
@@ -146,7 +150,9 @@ export default function ManagerDashboard() {
                       className="flex items-center justify-between p-3 rounded-lg border border-neutral-100 hover:bg-neutral-50 transition-colors"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-neutral-900 truncate">{request.machine_name}</p>
+                        <p className="text-sm font-medium text-neutral-900 truncate">
+                          {request.machine_name}
+                        </p>
                         <p className="text-xs text-neutral-500">
                           {request.client_name} · {formatDate(request.created_at)}
                         </p>
@@ -267,8 +273,12 @@ export default function ManagerDashboard() {
                         key={request.id}
                         className="border-b border-neutral-100 last:border-0 hover:bg-neutral-50 transition-colors"
                       >
-                        <td className="py-3 px-2 font-medium text-neutral-900">{request.machine_name}</td>
-                        <td className="py-3 px-2 text-neutral-600 hidden sm:table-cell">{request.client_name}</td>
+                        <td className="py-3 px-2 font-medium text-neutral-900">
+                          {request.machine_name}
+                        </td>
+                        <td className="py-3 px-2 text-neutral-600 hidden sm:table-cell">
+                          {request.client_name}
+                        </td>
                         <td className="py-3 px-2">
                           <StatusBadge status={request.status} />
                         </td>
@@ -300,5 +310,3 @@ export default function ManagerDashboard() {
     </AppLayout>
   );
 }
-
-

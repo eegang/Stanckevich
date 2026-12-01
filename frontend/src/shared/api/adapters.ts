@@ -12,7 +12,6 @@ import type {
   User,
 } from "../types";
 
-
 export interface HttpClientAdapter {
   get<T>(url: string, config?: AxiosRequestConfig): Promise<T>;
   post<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T>;

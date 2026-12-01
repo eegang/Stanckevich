@@ -1,13 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowRight,
-  CheckCircle,
-  Clock,
-  FileText,
-  PauseCircle,
-  PlusCircle,
-} from "lucide-react";
+import { ArrowRight, CheckCircle, Clock, FileText, PauseCircle, PlusCircle } from "lucide-react";
 import { AppLayout } from "../widgets/layout/AppLayout";
 import { Button } from "../shared/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../shared/ui/Card";
@@ -54,7 +47,12 @@ export default function ClientDashboard() {
       icon: Clock,
       color: STATUS_CONFIG.in_progress.color,
     },
-    { key: "paused" as const, label: "На паузе", icon: PauseCircle, color: STATUS_CONFIG.paused.color },
+    {
+      key: "paused" as const,
+      label: "На паузе",
+      icon: PauseCircle,
+      color: STATUS_CONFIG.paused.color,
+    },
     { key: "done" as const, label: "Готово", icon: CheckCircle, color: STATUS_CONFIG.done.color },
   ];
 
@@ -87,7 +85,9 @@ export default function ClientDashboard() {
                 <CardHeader className="pb-2">
                   <div className="flex items-center gap-2">
                     <card.icon className="h-4 w-4" style={{ color: card.color }} />
-                    <CardTitle className="text-sm font-medium text-neutral-600">{card.label}</CardTitle>
+                    <CardTitle className="text-sm font-medium text-neutral-600">
+                      {card.label}
+                    </CardTitle>
                   </div>
                 </CardHeader>
                 <CardContent>
@@ -162,7 +162,9 @@ export default function ClientDashboard() {
                         key={request.id}
                         className="border-b border-neutral-100 last:border-0 hover:bg-neutral-50 transition-colors"
                       >
-                        <td className="py-3 px-2 font-medium text-neutral-900">{request.machine_name}</td>
+                        <td className="py-3 px-2 font-medium text-neutral-900">
+                          {request.machine_name}
+                        </td>
                         <td className="py-3 px-2">
                           <StatusBadge status={request.status} />
                         </td>
@@ -189,5 +191,3 @@ export default function ClientDashboard() {
     </AppLayout>
   );
 }
-
-

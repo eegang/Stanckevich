@@ -2,6 +2,7 @@ package ru.sfu.stankevich.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
@@ -16,8 +17,6 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import ru.sfu.stankevich.error.ErrorResponse;
 import ru.sfu.stankevich.security.JwtAuthFilter;
-
-import java.io.IOException;
 
 @Configuration
 @EnableWebSecurity
@@ -38,33 +37,42 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        return http
-                .csrf(AbstractHttpConfigurer::disable)
+        return http.csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
-                                "/auth/login",
-                                "/auth/register",
-                                "/health",
-                                "/uploads/**",
-                                "/swagger-ui/**",
-                                "/swagger-ui.html",
-                                "/v3/api-docs/**"
-                        ).permitAll()
-                        .anyRequest().authenticated()
-                )
-                .exceptionHandling(ex -> ex
-                        .authenticationEntryPoint((req, res, authEx) ->
-                                writeError(res, HttpServletResponse.SC_UNAUTHORIZED, "Invalid token"))
-                        .accessDeniedHandler((req, res, accessEx) ->
-                                writeError(res, HttpServletResponse.SC_FORBIDDEN, "Access denied"))
-                )
+                .authorizeHttpRequests(
+                        auth ->
+                                auth.requestMatchers(
+                                                "/auth/login",
+                                                "/auth/register",
+                                                "/health",
+                                                "/uploads/**",
+                                                "/swagger-ui/**",
+                                                "/swagger-ui.html",
+                                                "/v3/api-docs/**")
+                                        .permitAll()
+                                        .anyRequest()
+                                        .authenticated())
+                .exceptionHandling(
+                        ex ->
+                                ex.authenticationEntryPoint(
+                                                (req, res, authEx) ->
+                                                        writeError(
+                                                                res,
+                                                                HttpServletResponse.SC_UNAUTHORIZED,
+                                                                "Invalid token"))
+                                        .accessDeniedHandler(
+                                                (req, res, accessEx) ->
+                                                        writeError(
+                                                                res,
+                                                                HttpServletResponse.SC_FORBIDDEN,
+                                                                "Access denied")))
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
 
-    private void writeError(HttpServletResponse response, int status, String detail) throws IOException {
+    private void writeError(HttpServletResponse response, int status, String detail)
+            throws IOException {
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");

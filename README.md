@@ -37,7 +37,23 @@
   Параметры подключения к PostgreSQL и JWT задаются в `backend/src/main/resources/application.yml` (`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `JWT_SECRET`). Схема БД и демо-пользователи (`client@test.com`, `manager@test.com`, `tech1@test.com`, `tech2@test.com`, пароль `password123`) создаются автоматически через Flyway.
 - **Тесты Backend (JUnit 5 + Testcontainers / PostgreSQL):**
   ```bash
+  ./backend/mvnw -f backend/pom.xml test -Dtest='*Test,!*IntegrationTest,!*ApplicationTests' jacoco:report
   ./backend/mvnw -f backend/pom.xml verify
+  ```
+- **Тесты Frontend и покрытие (Vitest + v8):**
+  ```bash
+  npm run test:frontend
+  npm run coverage:frontend
+  ```
+- **Контроль качества кода и статический анализ:**
+  ```bash
+  npm run format:check && npm run lint:frontend
+  npm run lint:backend && npm run analyze:backend
+  ```
+- **Автоматическая проверка перед коммитом (Git-хуки):**
+  ```bash
+  pre-commit install
+  pre-commit run --all-files
   ```
 - **Frontend (React.js + Axios):** базовый URL сервера задаётся переменной окружения `VITE_API_URL` (по умолчанию `http://localhost:8080/api`); запуск в режиме разработки выполняется из `frontend/` командой `npm run dev`.
 
@@ -66,3 +82,9 @@
 - ADR-001 — Выбор архитектурного стиля (Модульный монолит + SPA): [`docs/adr/001_architecture_style.md`](docs/adr/001_architecture_style.md)
 - ADR-002 — Выбор СУБД PostgreSQL и нормализация схемы до 3НФ: [`docs/adr/002_database_choice.md`](docs/adr/002_database_choice.md)
 - ADR-003 — Миграция бэкенда с FastAPI на Spring Boot: [`docs/adr/003_spring_boot_migration.md`](docs/adr/003_spring_boot_migration.md)
+
+### 5. Качество кода, тестирование и ИИ-ассистенты (Модуль 4)
+- Настройка среды разработки и IDE: [`docs/module4/environment_setup.md`](docs/module4/environment_setup.md)
+- Отчёт о линтинге, форматировании и статическом анализе: [`docs/module4/quality_report.md`](docs/module4/quality_report.md)
+- Отчёт о тестировании и покрытии (JaCoCo и Vitest): [`docs/module4/test_coverage_report.md`](docs/module4/test_coverage_report.md)
+- Применение ИИ-ассистентов и анализ рисков: [`docs/module4/ai_usage_and_risks.md`](docs/module4/ai_usage_and_risks.md)

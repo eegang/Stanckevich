@@ -1,11 +1,10 @@
 package ru.sfu.stankevich.web.dto;
 
-import ru.sfu.stankevich.domain.RepairRequest;
-import ru.sfu.stankevich.domain.enums.RequestStatus;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import ru.sfu.stankevich.domain.RepairRequest;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
 
 public record RequestDetailDto(
         UUID id,
@@ -24,14 +23,12 @@ public record RequestDetailDto(
         Instant updatedAt,
         List<AttachmentDto> attachments,
         List<CommentDto> comments,
-        List<AuditLogDto> auditLogs
-) {
+        List<AuditLogDto> auditLogs) {
     public static RequestDetailDto from(
             RepairRequest r,
             List<AttachmentDto> attachments,
             List<CommentDto> comments,
-            List<AuditLogDto> auditLogs
-    ) {
+            List<AuditLogDto> auditLogs) {
         return new RequestDetailDto(
                 r.getId(),
                 r.getClient().getId(),
@@ -49,7 +46,6 @@ public record RequestDetailDto(
                 r.getUpdatedAt(),
                 attachments,
                 comments,
-                auditLogs
-        );
+                auditLogs);
     }
 }

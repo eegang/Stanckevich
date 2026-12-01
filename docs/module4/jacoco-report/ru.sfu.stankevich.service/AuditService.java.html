@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="ru"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuditService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Stankevich</a> &gt; <a href="index.source.html" class="el_package">ru.sfu.stankevich.service</a> &gt; <span class="el_source">AuditService.java</span></div><h1>AuditService.java</h1><pre class="source lang-java linenums">package ru.sfu.stankevich.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
+import org.springframework.stereotype.Service;
+import ru.sfu.stankevich.domain.AuditLog;
+import ru.sfu.stankevich.domain.RepairRequest;
+import ru.sfu.stankevich.domain.User;
+import ru.sfu.stankevich.repository.AuditLogRepository;
+
+@Service
+public class AuditService {
+
+    private final AuditLogRepository auditLogRepository;
+    private final ObjectMapper objectMapper;
+
+<span class="nc" id="L18">    public AuditService(AuditLogRepository auditLogRepository, ObjectMapper objectMapper) {</span>
+<span class="nc" id="L19">        this.auditLogRepository = auditLogRepository;</span>
+<span class="nc" id="L20">        this.objectMapper = objectMapper;</span>
+<span class="nc" id="L21">    }</span>
+
+    public AuditLog log(
+            RepairRequest request,
+            User performedBy,
+            String action,
+            String oldStatus,
+            String newStatus,
+            Map&lt;String, ?&gt; oldValue,
+            Map&lt;String, ?&gt; newValue,
+            String comment) {
+<span class="nc" id="L32">        AuditLog entry = new AuditLog();</span>
+<span class="nc" id="L33">        entry.setRequest(request);</span>
+<span class="nc" id="L34">        entry.setPerformedBy(performedBy);</span>
+<span class="nc" id="L35">        entry.setAction(action);</span>
+<span class="nc" id="L36">        entry.setOldStatus(oldStatus);</span>
+<span class="nc" id="L37">        entry.setNewStatus(newStatus);</span>
+<span class="nc" id="L38">        entry.setOldValue(toJson(oldValue));</span>
+<span class="nc" id="L39">        entry.setNewValue(toJson(newValue));</span>
+<span class="nc" id="L40">        entry.setComment(comment);</span>
+<span class="nc" id="L41">        return auditLogRepository.save(entry);</span>
+    }
+
+    private String toJson(Map&lt;String, ?&gt; map) {
+<span class="nc bnc" id="L45" title="All 4 branches missed.">        if (map == null || map.isEmpty()) {</span>
+<span class="nc" id="L46">            return null;</span>
+        }
+        try {
+<span class="nc" id="L49">            return objectMapper.writeValueAsString(map);</span>
+<span class="nc" id="L50">        } catch (JsonProcessingException ex) {</span>
+<span class="nc" id="L51">            throw new IllegalStateException(&quot;Failed to serialize audit log payload&quot;, ex);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

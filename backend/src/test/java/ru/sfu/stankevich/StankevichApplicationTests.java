@@ -5,6 +5,5 @@ import org.junit.jupiter.api.Test;
 class StankevichApplicationTests extends AbstractIntegrationTest {
 
     @Test
-    void contextLoads() {
-    }
+    void contextLoads() {}
 }

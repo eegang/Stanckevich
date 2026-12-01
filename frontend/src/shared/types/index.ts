@@ -80,11 +80,7 @@ export interface AuditLog {
 }
 
 export type NotificationType =
-  | "request_created"
-  | "technician_assigned"
-  | "status_changed"
-  | "comment_added"
-  | "system";
+  "request_created" | "technician_assigned" | "status_changed" | "comment_added" | "system";
 
 export interface Notification {
   id: string;
@@ -116,4 +112,3 @@ export interface PaginatedResponse<T> {
   data: T[];
   meta: PaginationMeta;
 }
-

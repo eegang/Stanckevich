@@ -1,5 +1,9 @@
 package ru.sfu.stankevich.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import ru.sfu.stankevich.domain.RepairRequest;
@@ -7,11 +11,6 @@ import ru.sfu.stankevich.domain.User;
 import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
 import ru.sfu.stankevich.security.UserPrincipal;
-
-import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AccessPolicyTest {
 
@@ -21,26 +20,32 @@ class AccessPolicyTest {
     void deniesForeignClient() {
         UUID ownerId = UUID.randomUUID();
         UUID otherClientId = UUID.randomUUID();
-        UserPrincipal foreignClient = new UserPrincipal(otherClientId, "c2@test.com", "Client 2", Role.CLIENT, true);
+        UserPrincipal foreignClient =
+                new UserPrincipal(otherClientId, "c2@test.com", "Client 2", Role.CLIENT, true);
         RepairRequest request = buildRequest(ownerId, null);
 
         assertThatThrownBy(() -> policy.checkCanView(foreignClient, request))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> {
-                    ApiException apiEx = (ApiException) ex;
-                    assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
-                    assertThat(apiEx.getDetail()).isEqualTo("Access denied");
-                });
+                .satisfies(
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                            assertThat(apiEx.getDetail()).isEqualTo("Access denied");
+                        });
     }
 
     @Test
     void deniesUnassignedTechnician() {
-        UserPrincipal tech = new UserPrincipal(UUID.randomUUID(), "t1@test.com", "Tech", Role.TECHNICIAN, true);
+        UserPrincipal tech =
+                new UserPrincipal(UUID.randomUUID(), "t1@test.com", "Tech", Role.TECHNICIAN, true);
         RepairRequest request = buildRequest(UUID.randomUUID(), UUID.randomUUID());
 
         assertThatThrownBy(() -> policy.checkCanView(tech, request))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
     }
 
     @Test
@@ -49,9 +54,13 @@ class AccessPolicyTest {
         UUID techId = UUID.randomUUID();
         RepairRequest request = buildRequest(ownerId, techId);
 
-        policy.checkCanView(new UserPrincipal(ownerId, "c@test.com", "Client", Role.CLIENT, true), request);
-        policy.checkCanView(new UserPrincipal(techId, "t@test.com", "Tech", Role.TECHNICIAN, true), request);
-        policy.checkCanView(new UserPrincipal(UUID.randomUUID(), "m@test.com", "Manager", Role.MANAGER, true), request);
+        policy.checkCanView(
+                new UserPrincipal(ownerId, "c@test.com", "Client", Role.CLIENT, true), request);
+        policy.checkCanView(
+                new UserPrincipal(techId, "t@test.com", "Tech", Role.TECHNICIAN, true), request);
+        policy.checkCanView(
+                new UserPrincipal(UUID.randomUUID(), "m@test.com", "Manager", Role.MANAGER, true),
+                request);
     }
 
     private RepairRequest buildRequest(UUID clientId, UUID techId) {

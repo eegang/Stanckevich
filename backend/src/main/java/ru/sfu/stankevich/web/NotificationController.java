@@ -1,5 +1,8 @@
 package ru.sfu.stankevich.web;
 
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,10 +17,6 @@ import ru.sfu.stankevich.repository.NotificationRepository;
 import ru.sfu.stankevich.security.UserPrincipal;
 import ru.sfu.stankevich.web.dto.NotificationDto;
 
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-
 @RestController
 @RequestMapping("/notifications")
 public class NotificationController {
@@ -31,8 +30,7 @@ public class NotificationController {
     @GetMapping
     @Transactional(readOnly = true)
     public List<NotificationDto> list(@AuthenticationPrincipal UserPrincipal currentUser) {
-        return notificationRepository.findAllByUserIdOrderByCreatedAtDesc(currentUser.id())
-                .stream()
+        return notificationRepository.findAllByUserIdOrderByCreatedAtDesc(currentUser.id()).stream()
                 .map(NotificationDto::from)
                 .toList();
     }
@@ -46,11 +44,14 @@ public class NotificationController {
     @PostMapping("/{id}/read")
     @Transactional
     public NotificationDto markRead(
-            @PathVariable UUID id,
-            @AuthenticationPrincipal UserPrincipal currentUser
-    ) {
-        Notification notification = notificationRepository.findByIdAndUserId(id, currentUser.id())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Notification not found"));
+            @PathVariable UUID id, @AuthenticationPrincipal UserPrincipal currentUser) {
+        Notification notification =
+                notificationRepository
+                        .findByIdAndUserId(id, currentUser.id())
+                        .orElseThrow(
+                                () ->
+                                        new ApiException(
+                                                HttpStatus.NOT_FOUND, "Notification not found"));
         notification.setRead(true);
         Notification saved = notificationRepository.save(notification);
         return NotificationDto.from(saved);

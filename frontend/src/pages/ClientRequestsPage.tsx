@@ -110,7 +110,9 @@ export default function ClientRequestsPage() {
             <CardContent className="pt-5">
               <EmptyState
                 title="Заявок не найдено"
-                description={search || statusFilter ? "Попробуйте изменить фильтры" : "Создайте первую заявку"}
+                description={
+                  search || statusFilter ? "Попробуйте изменить фильтры" : "Создайте первую заявку"
+                }
                 icon={search || statusFilter ? "search" : "inbox"}
                 action={
                   !search && !statusFilter ? (
@@ -130,10 +132,18 @@ export default function ClientRequestsPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-neutral-200">
-                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">Станок</th>
-                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">Тип</th>
-                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">Статус</th>
-                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">Дата</th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
+                        Станок
+                      </th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
+                        Тип
+                      </th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
+                        Статус
+                      </th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">
+                        Дата
+                      </th>
                       <th className="text-right py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider" />
                     </tr>
                   </thead>
@@ -143,7 +153,9 @@ export default function ClientRequestsPage() {
                         key={request.id}
                         className="border-b border-neutral-100 last:border-0 hover:bg-neutral-50 transition-colors"
                       >
-                        <td className="py-3 px-4 font-medium text-neutral-900">{request.machine_name}</td>
+                        <td className="py-3 px-4 font-medium text-neutral-900">
+                          {request.machine_name}
+                        </td>
                         <td className="py-3 px-4 text-neutral-600">{request.machine_type}</td>
                         <td className="py-3 px-4">
                           <StatusBadge status={request.status} />
@@ -174,5 +186,3 @@ export default function ClientRequestsPage() {
     </AppLayout>
   );
 }
-
-

@@ -1,5 +1,8 @@
 package ru.sfu.stankevich.service;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import ru.sfu.stankevich.domain.Notification;
 import ru.sfu.stankevich.domain.RepairRequest;
@@ -9,10 +12,6 @@ import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.repository.NotificationRepository;
 import ru.sfu.stankevich.repository.UserRepository;
 
-import java.util.LinkedHashSet;
-import java.util.Set;
-import java.util.UUID;
-
 @Service
 public class NotificationService {
 
@@ -20,9 +19,7 @@ public class NotificationService {
     private final UserRepository userRepository;
 
     public NotificationService(
-            NotificationRepository notificationRepository,
-            UserRepository userRepository
-    ) {
+            NotificationRepository notificationRepository, UserRepository userRepository) {
         this.notificationRepository = notificationRepository;
         this.userRepository = userRepository;
     }
@@ -32,8 +29,7 @@ public class NotificationService {
             NotificationType type,
             String title,
             String message,
-            RepairRequest request
-    ) {
+            RepairRequest request) {
         Notification notification = new Notification();
         notification.setUser(recipient);
         notification.setType(type);
@@ -44,11 +40,7 @@ public class NotificationService {
         return notificationRepository.save(notification);
     }
 
-    public void notifyCommentParticipants(
-            RepairRequest request,
-            User author,
-            boolean isInternal
-    ) {
+    public void notifyCommentParticipants(RepairRequest request, User author, boolean isInternal) {
         if (isInternal) {
             return;
         }

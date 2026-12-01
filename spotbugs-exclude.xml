@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+    <!-- JPA entities and Spring DI components hold references to managed beans/entities by design -->
+    <Match>
+        <Package name="~ru\.sfu\.stankevich\.(domain|service|web|config|security).*"/>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    </Match>
+</FindBugsFilter>
