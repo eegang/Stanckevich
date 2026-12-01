@@ -1,0 +1,30 @@
+meta {
+  name: 02 - Login Manager
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{managerEmail}}",
+    "password": "{{demoPassword}}"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.token: isString
+  res.body.user.role: eq manager
+}
+
+script:post-response {
+  if (res.status === 200) {
+    bru.setEnvVar("managerToken", res.body.token);
+  }
+}

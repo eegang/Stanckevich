@@ -1,0 +1,23 @@
+meta {
+  name: 01 - Bad Request Invalid Sort (400)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/requests?sort=password_hash
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{managerToken}}
+}
+
+assert {
+  res.status: eq 400
+  res.body.status: eq 400
+  res.body.title: eq Bad Request
+  res.body.type: contains /problems/bad-request
+  res.body.detail: eq Invalid sort field
+}

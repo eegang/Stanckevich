@@ -1,0 +1,38 @@
+meta {
+  name: 04 - Create Request
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/requests
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientToken}}
+}
+
+body:json {
+  {
+    "machine_name": "Токарный станок 16К20",
+    "machine_type": "Токарный",
+    "serial_number": "SN-BRUNO-001",
+    "description": "Посторонний шум в коробке скоростей",
+    "contact_person": "Петров Алексей"
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.id: isString
+  res.body.status: eq new
+  res.body.machine_name: eq Токарный станок 16К20
+}
+
+script:post-response {
+  if (res.status === 201) {
+    bru.setEnvVar("createdRequestId", res.body.id);
+  }
+}

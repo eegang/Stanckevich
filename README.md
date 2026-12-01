@@ -62,6 +62,23 @@
   npm run db:backup:full      # полное резервное копирование (pg_dump -Fc)
   npm run db:restore:verify   # проверка восстановления в чистую БД
   ```
+- **API, OpenAPI и тестирование контракта (Модуль 6):**
+  - Базовый URL API (Spring Boot): `http://localhost:8080/api`
+  - Mock-сервер по спецификации (Prism): `http://localhost:4010` (`npm run api:mock`)
+  - Интерактивная документация Swagger UI: [`docs/api/index.html`](docs/api/index.html)
+  - Время жизни JWT-токена по умолчанию: `JWT_EXPIRATION_MINUTES=120` (2 часа)
+  ```bash
+  npm run api:lint            # валидация docs/api/openapi.yaml через Redocly CLI
+  npm run api:mock            # запуск контрактной mock-заглушки Prism на :4010
+  npm run test:api            # прогон 16 автотестов Bruno (tests/api) против :8080/api
+  ```
+  Пример получения JWT и запроса списка заявок:
+  ```bash
+  TOKEN=$(curl -s -X POST http://localhost:8080/api/auth/login \
+    -H "Content-Type: application/json" \
+    -d '{"email":"manager@test.com","password":"password123"}' | jq -r .token)
+  curl -s -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/requests?page=1&limit=10"
+  ```
 - **Frontend (React.js + Axios):** базовый URL сервера задаётся переменной окружения `VITE_API_URL` (по умолчанию `http://localhost:8080/api`); запуск в режиме разработки выполняется из `frontend/` командой `npm run dev`.
 
 ## Процесс командной разработки и релизы
@@ -103,3 +120,10 @@
 - Демонстрация транзакций и уровней изоляции: [`docs/module5/transactions_demo/README.md`](docs/module5/transactions_demo/README.md)
 - Инструкция по резервному копированию и восстановлению (3-2-1, RPO/RTO): [`docs/module5/backup_instructions.md`](docs/module5/backup_instructions.md)
 - Протокол проверки восстановления: [`docs/module5/backup_check.md`](docs/module5/backup_check.md)
+
+### 7. Проектирование и реализация REST API (Модуль 6)
+- ADR выбора стиля взаимодействия (REST, OpenAPI 3.0.3, RFC 9457): [`docs/adr/005_api_style.md`](docs/adr/005_api_style.md)
+- Спецификация OpenAPI 3.0.3: [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (Swagger UI: [`docs/api/index.html`](docs/api/index.html))
+- Журнал изменений API: [`docs/api/changelog.md`](docs/api/changelog.md)
+- Коллекция автотестов Bruno: [`tests/api/`](tests/api/)
+- Отчёт о тестировании контракта и RBAC: [`docs/module6/api_test_report.md`](docs/module6/api_test_report.md)

@@ -1,0 +1,22 @@
+meta {
+  name: 06 - List and Filter Requests
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/requests?page=1&limit=10&status=new
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{managerToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.data: isArray
+  res.body.meta.page: eq 1
+  res.body.meta.limit: eq 10
+}

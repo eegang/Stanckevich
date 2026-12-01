@@ -1,0 +1,1255 @@
+openapi: 3.0.3
+info:
+  title: Stankevich API
+  version: 1.0.0
+  description: |
+    REST API информационной системы учёта станочного оборудования и управления заявками на ремонт и ТО «Stankevich».
+    Формат ошибок соответствует стандарту RFC 9457 (`application/problem+json`).
+  contact:
+    name: Команда Stankevich (СФУ)
+    url: https://github.com/eegang/Stanckevich
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8080/api
+    description: Локальный сервер Spring Boot
+  - url: http://localhost:4010
+    description: Локальный mock-сервер Prism (контрактная заглушка)
+
+tags:
+  - name: Health
+    description: Проверка состояния сервиса и подключения к БД
+  - name: Auth
+    description: Регистрация, вход и получение профиля по JWT
+  - name: Requests
+    description: Жизненный цикл заявок на ремонт и ТО станков
+  - name: Comments
+    description: Публичные и внутренние комментарии к заявкам
+  - name: Attachments
+    description: Фотофиксация неисправностей и журнал аудита
+  - name: Notifications
+    description: Уведомления пользователей о событиях по заявкам
+  - name: Users
+    description: Справочник пользователей и техников
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Проверка работоспособности сервиса и БД
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: Сервис и база данных доступны
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация нового клиента
+      operationId: registerUser
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '200':
+          description: Пользователь зарегистрирован, выдан JWT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Аутентификация по email и паролю
+      operationId: loginUser
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Успешный вход, выдан JWT-токен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Получение профиля текущего пользователя
+      operationId: getCurrentUser
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Данные текущего пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests:
+    get:
+      tags: [Requests]
+      summary: Получение списка заявок с фильтрацией и пагинацией
+      operationId: listRequests
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Номер страницы (от 1)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          description: Размер страницы (1..100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          description: Фильтр по статусу заявки
+          schema:
+            $ref: '#/components/schemas/RequestStatus'
+        - name: search
+          in: query
+          description: Поиск по названию, серийному номеру или описанию
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: Поле сортировки (`created_at`, `updated_at`, `status`, `machine_name`)
+          schema:
+            type: string
+            default: created_at
+        - name: order
+          in: query
+          description: Направление сортировки (`asc`, `desc`)
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: client_id
+          in: query
+          description: Фильтр по идентификатору клиента
+          schema:
+            type: string
+            format: uuid
+        - name: assigned_to
+          in: query
+          description: Фильтр по идентификатору техника
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Постраничный список заявок
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponseRequestDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Requests]
+      summary: Создание новой заявки на ремонт
+      operationId: createRequest
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRequestPayload'
+      responses:
+        '201':
+          description: Заявка создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests/stats:
+    get:
+      tags: [Requests]
+      summary: Получение сводной статистики по статусам заявок
+      operationId: getRequestStats
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: filter_id
+          in: query
+          description: Идентификатор клиента или техника (только для менеджера)
+          schema:
+            type: string
+            format: uuid
+        - name: filter_type
+          in: query
+          description: Тип фильтра (`client` или `technician`)
+          schema:
+            type: string
+            enum: [client, technician]
+      responses:
+        '200':
+          description: Количество заявок по статусам
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusStatsDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор заявки (UUID)
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Requests]
+      summary: Получение детальной карточки заявки
+      operationId: getRequestById
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Детальная карточка заявки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestDetailDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Requests]
+      summary: Полная идемпотентная замена редактируемых полей заявки
+      operationId: replaceRequest
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplaceRequestPayload'
+      responses:
+        '200':
+          description: Заявка полностью обновлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags: [Requests]
+      summary: Частичное обновление заявки
+      operationId: patchRequest
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRequestPayload'
+      responses:
+        '200':
+          description: Заявка частично обновлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Requests]
+      summary: Удаление заявки (только для менеджера)
+      operationId: deleteRequest
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Заявка удалена
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests/{id}/assign:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор заявки (UUID)
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Requests]
+      summary: Назначение техника на заявку
+      operationId: assignTechnician
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignTechnicianPayload'
+      responses:
+        '200':
+          description: Техник назначен, статус переведён в in_progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests/{id}/status:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор заявки (UUID)
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Requests]
+      summary: Перевод статуса заявки по машине состояний
+      operationId: updateRequestStatus
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStatusPayload'
+      responses:
+        '200':
+          description: Статус обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests/{requestId}/comments:
+    parameters:
+      - name: requestId
+        in: path
+        required: true
+        description: Идентификатор заявки (UUID)
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Comments]
+      summary: Получение списка комментариев по заявке
+      operationId: listComments
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Список комментариев
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CommentDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Comments]
+      summary: Добавление комментария к заявке
+      operationId: createComment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCommentPayload'
+      responses:
+        '201':
+          description: Комментарий добавлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests/{requestId}/upload:
+    parameters:
+      - name: requestId
+        in: path
+        required: true
+        description: Идентификатор заявки (UUID)
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Attachments]
+      summary: Загрузка фотографии или документа к заявке
+      operationId: uploadAttachment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Файл загружен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests/{requestId}/attachments:
+    parameters:
+      - name: requestId
+        in: path
+        required: true
+        description: Идентификатор заявки (UUID)
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Attachments]
+      summary: Получение списка вложений по заявке
+      operationId: listAttachments
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Список вложений
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AttachmentDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests/{requestId}/audit:
+    parameters:
+      - name: requestId
+        in: path
+        required: true
+        description: Идентификатор заявки (UUID)
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Attachments]
+      summary: Получение журнала аудита операций по заявке
+      operationId: listAuditLogs
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Журнал аудита
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditLogDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: Список уведомлений текущего пользователя
+      operationId: listNotifications
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Список уведомлений
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NotificationDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /notifications/unread-count:
+    get:
+      tags: [Notifications]
+      summary: Количество непрочитанных уведомлений
+      operationId: getUnreadNotificationCount
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Число непрочитанных уведомлений
+          content:
+            application/json:
+              schema:
+                type: integer
+                format: int64
+                example: 2
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /notifications/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор уведомления (UUID)
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Notifications]
+      summary: Отметка уведомления прочитанным
+      operationId: markNotificationRead
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Уведомление отмечено прочитанным
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Отметка всех уведомлений пользователя прочитанными
+      operationId: markAllNotificationsRead
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Все уведомления отмечены прочитанными
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users:
+    get:
+      tags: [Users]
+      summary: Список пользователей (менеджер видит всех, техник — себя, клиенту 403)
+      operationId: listUsers
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Список пользователей
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users/technicians:
+    get:
+      tags: [Users]
+      summary: Список активных техников
+      operationId: listTechnicians
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Список техников
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Некорректный запрос (400 Bad Request)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/bad-request
+            title: Bad Request
+            status: 400
+            detail: Invalid sort field
+    Unauthorized:
+      description: Пользователь не аутентифицирован (401 Unauthorized)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/unauthorized
+            title: Unauthorized
+            status: 401
+            detail: Invalid token
+    Forbidden:
+      description: Недостаточно прав доступа (403 Forbidden)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/forbidden
+            title: Forbidden
+            status: 403
+            detail: Access denied
+    NotFound:
+      description: Ресурс не найден (404 Not Found)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/not-found
+            title: Not Found
+            status: 404
+            detail: Request not found
+    Conflict:
+      description: Конфликт целостности данных (409 Conflict)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/conflict
+            title: Conflict
+            status: 409
+            detail: Data integrity conflict
+    UnprocessableEntity:
+      description: Ошибка валидации входной схемы (422 Unprocessable Entity)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/validation-error
+            title: Unprocessable Entity
+            status: 422
+            detail: Description is required
+    InternalServerError:
+      description: Внутренняя ошибка сервера (500 Internal Server Error)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/internal-error
+            title: Internal Server Error
+            status: 500
+            detail: Internal server error
+
+  schemas:
+    ProblemDetails:
+      type: object
+      description: Единая модель ошибок по стандарту RFC 9457
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+
+    HealthStatus:
+      type: object
+      required: [status, database]
+      properties:
+        status:
+          type: string
+          example: ok
+        database:
+          type: string
+          example: connected
+
+    Role:
+      type: string
+      enum: [client, manager, technician]
+
+    RequestStatus:
+      type: string
+      enum: [new, in_progress, paused, done]
+
+    UserDto:
+      type: object
+      required: [id, email, full_name, role, is_active, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+        company_name:
+          type: string
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+        role:
+          $ref: '#/components/schemas/Role'
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    RegisterRequest:
+      type: object
+      required: [email, password, full_name]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 6
+        full_name:
+          type: string
+          maxLength: 150
+        company_name:
+          type: string
+          maxLength: 150
+        phone:
+          type: string
+          maxLength: 30
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: manager@test.com
+        password:
+          type: string
+          example: password123
+
+    AuthResponse:
+      type: object
+      required: [user, token]
+      properties:
+        user:
+          $ref: '#/components/schemas/UserDto'
+        token:
+          type: string
+
+    CreateRequestPayload:
+      type: object
+      required: [machine_name, machine_type, description, contact_person]
+      properties:
+        machine_name:
+          type: string
+          maxLength: 150
+          example: Токарный станок 16К20
+        machine_type:
+          type: string
+          maxLength: 100
+          example: Токарный
+        serial_number:
+          type: string
+          maxLength: 100
+          example: SN-16K20-101
+        description:
+          type: string
+          example: Посторонний шум в коробке скоростей
+        contact_person:
+          type: string
+          maxLength: 150
+          example: Петров Алексей
+
+    ReplaceRequestPayload:
+      type: object
+      required: [contact_person, description]
+      properties:
+        contact_person:
+          type: string
+          maxLength: 150
+          example: Сидоров Пётр
+        description:
+          type: string
+          example: Полная диагностика коробки скоростей и замена подшипников
+        internal_notes:
+          type: string
+          nullable: true
+          example: Согласовано с цехом №1
+
+    UpdateRequestPayload:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/RequestStatus'
+        assigned_to:
+          type: string
+          format: uuid
+        internal_notes:
+          type: string
+
+    AssignTechnicianPayload:
+      type: object
+      required: [technician_id]
+      properties:
+        technician_id:
+          type: string
+          format: uuid
+
+    UpdateStatusPayload:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/RequestStatus'
+        comment:
+          type: string
+
+    RequestDto:
+      type: object
+      required: [id, client_id, machine_name, machine_type, contact_person, description, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        client_id:
+          type: string
+          format: uuid
+        client_name:
+          type: string
+          nullable: true
+        machine_name:
+          type: string
+        machine_type:
+          type: string
+        serial_number:
+          type: string
+          nullable: true
+        contact_person:
+          type: string
+        description:
+          type: string
+        status:
+          $ref: '#/components/schemas/RequestStatus'
+        assigned_to:
+          type: string
+          format: uuid
+          nullable: true
+        assigned_technician_name:
+          type: string
+          nullable: true
+        internal_notes:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    PageMetaDto:
+      type: object
+      required: [page, limit, total, pages]
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+          format: int64
+        pages:
+          type: integer
+
+    PageResponseRequestDto:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestDto'
+        meta:
+          $ref: '#/components/schemas/PageMetaDto'
+
+    StatusStatsDto:
+      type: object
+      required: [new, in_progress, paused, done]
+      properties:
+        new:
+          type: integer
+          format: int64
+        in_progress:
+          type: integer
+          format: int64
+        paused:
+          type: integer
+          format: int64
+        done:
+          type: integer
+          format: int64
+
+    CommentDto:
+      type: object
+      required: [id, request_id, author_id, body, is_internal, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        request_id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+          format: uuid
+        body:
+          type: string
+        is_internal:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        author:
+          $ref: '#/components/schemas/UserDto'
+
+    CreateCommentPayload:
+      type: object
+      required: [body]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        body:
+          type: string
+        is_internal:
+          type: boolean
+          default: false
+
+    AttachmentDto:
+      type: object
+      required: [id, request_id, file_name, file_type, file_size, url, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        request_id:
+          type: string
+          format: uuid
+        file_name:
+          type: string
+        file_type:
+          type: string
+        file_size:
+          type: integer
+        url:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    AuditLogDto:
+      type: object
+      required: [id, request_id, performed_by, action, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        request_id:
+          type: string
+          format: uuid
+        performed_by:
+          type: string
+          format: uuid
+        action:
+          type: string
+        old_status:
+          type: string
+          nullable: true
+        new_status:
+          type: string
+          nullable: true
+        old_value:
+          type: string
+          nullable: true
+        new_value:
+          type: string
+          nullable: true
+        comment:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        actor:
+          $ref: '#/components/schemas/UserDto'
+
+    RequestDetailDto:
+      allOf:
+        - $ref: '#/components/schemas/RequestDto'
+        - type: object
+          properties:
+            attachments:
+              type: array
+              items:
+                $ref: '#/components/schemas/AttachmentDto'
+            comments:
+              type: array
+              items:
+                $ref: '#/components/schemas/CommentDto'
+            audit_logs:
+              type: array
+              items:
+                $ref: '#/components/schemas/AuditLogDto'
+
+    NotificationDto:
+      type: object
+      required: [id, user_id, type, title, message, is_read, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        request_id:
+          type: string
+          format: uuid
+          nullable: true
+        type:
+          type: string
+        title:
+          type: string
+        message:
+          type: string
+        is_read:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    SuccessResponse:
+      type: object
+      required: [success]
+      properties:
+        success:
+          type: boolean
+          example: true

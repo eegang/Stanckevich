@@ -35,6 +35,7 @@ import ru.sfu.stankevich.web.dto.CommentDto;
 import ru.sfu.stankevich.web.dto.CreateRequestPayload;
 import ru.sfu.stankevich.web.dto.PageMetaDto;
 import ru.sfu.stankevich.web.dto.PageResponse;
+import ru.sfu.stankevich.web.dto.ReplaceRequestPayload;
 import ru.sfu.stankevich.web.dto.RequestDetailDto;
 import ru.sfu.stankevich.web.dto.RequestDto;
 import ru.sfu.stankevich.web.dto.StatusStatsDto;
@@ -379,6 +380,60 @@ public class RequestService {
                 saved);
 
         return RequestDto.from(saved);
+    }
+
+    /**
+     * Полностью заменяет редактируемые поля заявки (идемпотентная операция PUT).
+     *
+     * @param id идентификатор заявки
+     * @param payload полный набор заменяемых полей
+     * @param currentUser текущий пользователь (клиентам изменение запрещено)
+     * @return обновлённая заявка
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RequestDto replace(UUID id, ReplaceRequestPayload payload, UserPrincipal currentUser) {
+        RepairRequest request = loadAuthorizedRequest(id, currentUser);
+        if (currentUser.role() == Role.CLIENT) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Clients cannot update requests");
+        }
+
+        User actor = userRepository.getReferenceById(currentUser.id());
+        Map<String, Object> oldValues = new LinkedHashMap<>();
+        oldValues.put("contact_person", request.getContactPerson());
+        oldValues.put("description", request.getDescription());
+        oldValues.put("internal_notes", request.getInternalNotes());
+
+        request.setContactPerson(payload.contactPerson().trim());
+        request.setDescription(payload.description().trim());
+        request.setInternalNotes(trimToNull(payload.internalNotes()));
+
+        RepairRequest saved = requestRepository.save(request);
+        Map<String, Object> newValues = new LinkedHashMap<>();
+        newValues.put("contact_person", saved.getContactPerson());
+        newValues.put("description", saved.getDescription());
+        newValues.put("internal_notes", saved.getInternalNotes());
+        auditService.log(saved, actor, "request_replaced", null, null, oldValues, newValues, null);
+
+        return RequestDto.from(saved);
+    }
+
+    /**
+     * Удаляет заявку на ремонт (доступно только менеджеру, подчинённые записи удаляются каскадно).
+     *
+     * @param id идентификатор заявки
+     * @param currentUser текущий пользователь (только {@code MANAGER})
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(UUID id, UserPrincipal currentUser) {
+        if (currentUser.role() != Role.MANAGER) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only managers can delete requests");
+        }
+        RepairRequest request =
+                requestRepository
+                        .findById(id)
+                        .orElseThrow(
+                                () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+        requestRepository.delete(request);
     }
 
     private RepairRequest loadAuthorizedRequest(UUID id, UserPrincipal currentUser) {

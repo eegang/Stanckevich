@@ -38,6 +38,7 @@ import ru.sfu.stankevich.security.UserPrincipal;
 import ru.sfu.stankevich.web.dto.AssignTechnicianPayload;
 import ru.sfu.stankevich.web.dto.CreateRequestPayload;
 import ru.sfu.stankevich.web.dto.PageResponse;
+import ru.sfu.stankevich.web.dto.ReplaceRequestPayload;
 import ru.sfu.stankevich.web.dto.RequestDetailDto;
 import ru.sfu.stankevich.web.dto.RequestDto;
 import ru.sfu.stankevich.web.dto.StatusStatsDto;
@@ -282,6 +283,64 @@ class RequestServiceTest {
 
         RequestDetailDto detail = requestService.getById(reqId, clientPrincipal);
         assertThat(detail.id()).isEqualTo(reqId);
+    }
+
+    @Test
+    void replaceAndDeleteEnforceRoleAndIdempotency() {
+        UUID reqId = UUID.randomUUID();
+        UUID clientId = UUID.randomUUID();
+        UUID managerId = UUID.randomUUID();
+        RepairRequest request = buildRequest(reqId, clientId, null, RequestStatus.NEW);
+        User managerUser = user(managerId, "Менеджер", Role.MANAGER);
+        UserPrincipal clientPrincipal = principal(clientId, Role.CLIENT);
+        UserPrincipal managerPrincipal = principal(managerId, Role.MANAGER);
+
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
+        when(userRepository.getReferenceById(managerId)).thenReturn(managerUser);
+        when(requestRepository.save(any(RepairRequest.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        assertThatThrownBy(
+                        () ->
+                                requestService.replace(
+                                        reqId,
+                                        new ReplaceRequestPayload("Петров", "Новое описание", null),
+                                        clientPrincipal))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
+
+        RequestDto replaced =
+                requestService.replace(
+                        reqId,
+                        new ReplaceRequestPayload(
+                                "  Сидоров П.  ", "  Замена подшипника  ", "  Срочно  "),
+                        managerPrincipal);
+        assertThat(replaced.contactPerson()).isEqualTo("Сидоров П.");
+        assertThat(replaced.description()).isEqualTo("Замена подшипника");
+        assertThat(replaced.internalNotes()).isEqualTo("Срочно");
+
+        assertThatThrownBy(() -> requestService.delete(reqId, clientPrincipal))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
+
+        when(requestRepository.findById(reqId)).thenReturn(Optional.of(request));
+        requestService.delete(reqId, managerPrincipal);
+        verify(requestRepository).delete(request);
+
+        UUID missingId = UUID.randomUUID();
+        when(requestRepository.findById(missingId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> requestService.delete(missingId, managerPrincipal))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.NOT_FOUND));
     }
 
     private UserPrincipal principal(UUID id, Role role) {

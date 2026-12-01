@@ -1,0 +1,30 @@
+meta {
+  name: 03 - Login Client
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{clientEmail}}",
+    "password": "{{demoPassword}}"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.token: isString
+  res.body.user.role: eq client
+}
+
+script:post-response {
+  if (res.status === 200) {
+    bru.setEnvVar("clientToken", res.body.token);
+  }
+}

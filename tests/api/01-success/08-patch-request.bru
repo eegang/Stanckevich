@@ -1,0 +1,26 @@
+meta {
+  name: 08 - Patch Request (PATCH)
+  type: http
+  seq: 8
+}
+
+patch {
+  url: {{baseUrl}}/requests/{{createdRequestId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{managerToken}}
+}
+
+body:json {
+  {
+    "internal_notes": "Обновлено через PATCH"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.internal_notes: eq Обновлено через PATCH
+}

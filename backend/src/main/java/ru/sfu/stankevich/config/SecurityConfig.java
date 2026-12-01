@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -73,9 +74,11 @@ public class SecurityConfig {
 
     private void writeError(HttpServletResponse response, int status, String detail)
             throws IOException {
+        HttpStatus httpStatus = HttpStatus.valueOf(status);
+        String slug = status == HttpServletResponse.SC_UNAUTHORIZED ? "unauthorized" : "forbidden";
         response.setStatus(status);
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        objectMapper.writeValue(response.getWriter(), new ErrorResponse(detail));
+        objectMapper.writeValue(response.getWriter(), ErrorResponse.of(httpStatus, slug, detail));
     }
 }

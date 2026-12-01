@@ -1,0 +1,23 @@
+meta {
+  name: 03 - Forbidden Client List Users (403)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/users
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientToken}}
+}
+
+assert {
+  res.status: eq 403
+  res.body.status: eq 403
+  res.body.title: eq Forbidden
+  res.body.type: contains /problems/forbidden
+  res.body.detail: eq Access denied
+}

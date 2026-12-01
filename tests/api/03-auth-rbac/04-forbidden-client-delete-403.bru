@@ -1,0 +1,23 @@
+meta {
+  name: 04 - Forbidden Client Delete Request (403)
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{baseUrl}}/requests/bbbb3333-3333-3333-3333-333333333333
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientToken}}
+}
+
+assert {
+  res.status: eq 403
+  res.body.status: eq 403
+  res.body.title: eq Forbidden
+  res.body.type: contains /problems/forbidden
+  res.body.detail: eq Only managers can delete requests
+}
