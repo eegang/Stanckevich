@@ -25,12 +25,18 @@
     "db:backup:full": "./scripts/backup_full.sh",
     "db:backup:daily": "./scripts/backup_daily.sh",
     "db:restore:verify": "./scripts/restore_verify.sh",
+    "api:lint": "redocly lint docs/api/openapi.yaml",
+    "api:mock": "prism mock docs/api/openapi.yaml -p 4010",
+    "test:api": "bru run tests/api --env local",
     "build": "npm --prefix frontend run build",
     "start": "docker compose up -d --build"
   },
   "devDependencies": {
+    "@redocly/cli": "^2.86.0",
+    "@stoplight/prism-cli": "^5.16.0",
     "@typescript-eslint/eslint-plugin": "^7.18.0",
     "@typescript-eslint/parser": "^7.18.0",
+    "@usebruno/cli": "^4.4.0",
     "@vitest/coverage-v8": "^2.1.9",
     "eslint": "^8.57.1",
     "eslint-config-prettier": "^9.1.2",

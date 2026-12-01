@@ -1,0 +1,32 @@
+meta {
+  name: 03 - Validation Error Empty Body (422)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/requests
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientToken}}
+}
+
+body:json {
+  {
+    "machine_name": "",
+    "machine_type": "",
+    "description": "",
+    "contact_person": ""
+  }
+}
+
+assert {
+  res.status: eq 422
+  res.body.status: eq 422
+  res.body.title: eq Unprocessable Entity
+  res.body.type: contains /problems/validation-error
+  res.body.detail: isString
+}

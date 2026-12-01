@@ -1,0 +1,23 @@
+meta {
+  name: 05 - Get Request By ID
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/requests/{{createdRequestId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{managerToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.id: eq {{createdRequestId}}
+  res.body.comments: isArray
+  res.body.attachments: isArray
+  res.body.audit_logs: isArray
+}

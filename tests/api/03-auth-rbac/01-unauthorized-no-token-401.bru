@@ -1,0 +1,19 @@
+meta {
+  name: 01 - Unauthorized Missing Token (401)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/requests
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+  res.body.status: eq 401
+  res.body.title: eq Unauthorized
+  res.body.type: contains /problems/unauthorized
+  res.body.detail: eq Invalid token
+}

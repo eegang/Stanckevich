@@ -1,0 +1,30 @@
+meta {
+  name: 07 - Replace Request (PUT)
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{baseUrl}}/requests/{{createdRequestId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{managerToken}}
+}
+
+body:json {
+  {
+    "contact_person": "Сидоров Пётр",
+    "description": "Полная диагностика коробки скоростей и замена подшипников",
+    "internal_notes": "Согласовано с цехом"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.contact_person: eq Сидоров Пётр
+  res.body.description: eq Полная диагностика коробки скоростей и замена подшипников
+  res.body.internal_notes: eq Согласовано с цехом
+}

@@ -7,10 +7,12 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -22,6 +24,7 @@ import ru.sfu.stankevich.service.RequestService;
 import ru.sfu.stankevich.web.dto.AssignTechnicianPayload;
 import ru.sfu.stankevich.web.dto.CreateRequestPayload;
 import ru.sfu.stankevich.web.dto.PageResponse;
+import ru.sfu.stankevich.web.dto.ReplaceRequestPayload;
 import ru.sfu.stankevich.web.dto.RequestDetailDto;
 import ru.sfu.stankevich.web.dto.RequestDto;
 import ru.sfu.stankevich.web.dto.StatusStatsDto;
@@ -76,12 +79,26 @@ public class RequestController {
         return requestService.create(payload, currentUser);
     }
 
+    @PutMapping("/{id}")
+    public RequestDto replace(
+            @PathVariable UUID id,
+            @Valid @RequestBody ReplaceRequestPayload payload,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+        return requestService.replace(id, payload, currentUser);
+    }
+
     @PatchMapping("/{id}")
     public RequestDto patch(
             @PathVariable UUID id,
             @Valid @RequestBody UpdateRequestPayload payload,
             @AuthenticationPrincipal UserPrincipal currentUser) {
         return requestService.patch(id, payload, currentUser);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable UUID id, @AuthenticationPrincipal UserPrincipal currentUser) {
+        requestService.delete(id, currentUser);
     }
 
     @PostMapping("/{id}/assign")

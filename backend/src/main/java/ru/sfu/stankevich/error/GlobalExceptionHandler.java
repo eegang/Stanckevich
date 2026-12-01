@@ -1,8 +1,11 @@
 package ru.sfu.stankevich.error;
 
 import jakarta.validation.ConstraintViolationException;
+import java.util.Locale;
 import java.util.stream.Collectors;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -21,7 +24,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApiException(ApiException ex) {
-        return ResponseEntity.status(ex.getStatus()).body(new ErrorResponse(ex.getDetail()));
+        String slug = ex.getStatus().name().toLowerCase(Locale.ROOT).replace('_', '-');
+        return problem(ex.getStatus(), slug, ex.getDetail());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -33,28 +37,27 @@ public class GlobalExceptionHandler {
         if (message.isBlank()) {
             message = "Validation error";
         }
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
-                .body(new ErrorResponse(message));
+        return problem(HttpStatus.UNPROCESSABLE_ENTITY, "validation-error", message);
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ErrorResponse> handleConstraintViolation(
             ConstraintViolationException ex) {
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
-                .body(new ErrorResponse(ex.getMessage()));
+        return problem(HttpStatus.UNPROCESSABLE_ENTITY, "validation-error", ex.getMessage());
     }
 
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ResponseEntity<ErrorResponse> handleMethodValidation(
             HandlerMethodValidationException ex) {
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
-                .body(new ErrorResponse("Validation error"));
+        return problem(HttpStatus.UNPROCESSABLE_ENTITY, "validation-error", "Validation error");
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
-        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
-                .body(new ErrorResponse("File size exceeds maximum limit of 10MB"));
+        return problem(
+                HttpStatus.PAYLOAD_TOO_LARGE,
+                "payload-too-large",
+                "File size exceeds maximum limit of 10MB");
     }
 
     @ExceptionHandler({
@@ -64,18 +67,32 @@ public class GlobalExceptionHandler {
         IllegalArgumentException.class
     })
     public ResponseEntity<ErrorResponse> handleBadRequest(Exception ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse(ex.getMessage()));
+        return problem(HttpStatus.BAD_REQUEST, "bad-request", ex.getMessage());
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConflict(DataIntegrityViolationException ex) {
+        return problem(HttpStatus.CONFLICT, "conflict", "Data integrity conflict");
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex) {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ErrorResponse("Access denied"));
+        return problem(HttpStatus.FORBIDDEN, "forbidden", "Access denied");
     }
 
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ErrorResponse> handleAuthentication(AuthenticationException ex) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(new ErrorResponse("Invalid token"));
+        return problem(HttpStatus.UNAUTHORIZED, "unauthorized", "Invalid token");
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) {
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "Internal server error");
+    }
+
+    private ResponseEntity<ErrorResponse> problem(HttpStatus status, String slug, String detail) {
+        return ResponseEntity.status(status)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(ErrorResponse.of(status, slug, detail));
     }
 }

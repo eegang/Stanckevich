@@ -1,0 +1,23 @@
+meta {
+  name: 02 - Unauthorized Invalid JWT (401)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/auth/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: invalid.jwt.token
+}
+
+assert {
+  res.status: eq 401
+  res.body.status: eq 401
+  res.body.title: eq Unauthorized
+  res.body.type: contains /problems/unauthorized
+  res.body.detail: eq Invalid token
+}
