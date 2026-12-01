@@ -35,6 +35,17 @@ services:
     volumes:
       - uploads:/app/uploads
 
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: /api
+    container_name: stankevich-frontend
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
 volumes:
   pgdata:
   uploads:
