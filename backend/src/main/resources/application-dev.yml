@@ -1,0 +1,4 @@
+logging:
+  level:
+    ru.sfu.stankevich: DEBUG
+    org.springframework.security: INFO

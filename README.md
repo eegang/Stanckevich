@@ -25,8 +25,21 @@
 3. **База данных PostgreSQL** хранит нормализованную до 3НФ модель данных (пользователи, станочное оборудование, заявки на ТО и ремонт, комментарии, вложения, уведомления, аудит).
 
 ## Конфигурация и запуск проекта
-- **Backend (Spring Boot):** конфигурация подключения к PostgreSQL и параметров JWT задаётся в `application.yml` (`SPRING_DATASOURCE_URL`, `JWT_SECRET`); проверка состояния сервиса доступна по эндпоинту `GET /api/health`.
-- **Frontend (React.js + Axios):** базовый URL сервера задаётся переменной окружения `VITE_API_URL` (по умолчанию `http://localhost:8080/api`); запуск в режиме разработки выполняется командой `npm run dev`.
+- **Docker Compose (PostgreSQL 16 + Spring Boot):**
+  ```bash
+  docker compose up -d --build
+  ```
+  Проверка состояния сервиса: `GET http://localhost:8080/api/health` (`{"status":"ok","database":"connected"}`), документация API (Swagger UI): `http://localhost:8080/api/swagger-ui.html`.
+- **Backend (Spring Boot, локальный запуск на Java 21):**
+  ```bash
+  ./backend/mvnw -f backend/pom.xml spring-boot:run
+  ```
+  Параметры подключения к PostgreSQL и JWT задаются в `backend/src/main/resources/application.yml` (`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `JWT_SECRET`). Схема БД и демо-пользователи (`client@test.com`, `manager@test.com`, `tech1@test.com`, `tech2@test.com`, пароль `password123`) создаются автоматически через Flyway.
+- **Тесты Backend (JUnit 5 + Testcontainers / PostgreSQL):**
+  ```bash
+  ./backend/mvnw -f backend/pom.xml verify
+  ```
+- **Frontend (React.js + Axios):** базовый URL сервера задаётся переменной окружения `VITE_API_URL` (по умолчанию `http://localhost:8080/api`); запуск в режиме разработки выполняется из `frontend/` командой `npm run dev`.
 
 ## Процесс командной разработки и релизы
 - **Модель ветвления:** GitHub Flow с защищённой веткой `main`, взаимным код-ревью через Pull Request и коммитами по стандарту Conventional Commits — [`docs/branching_model.md`](docs/branching_model.md)
@@ -52,3 +65,4 @@
 ### 4. Журнал архитектурных решений (ADR)
 - ADR-001 — Выбор архитектурного стиля (Модульный монолит + SPA): [`docs/adr/001_architecture_style.md`](docs/adr/001_architecture_style.md)
 - ADR-002 — Выбор СУБД PostgreSQL и нормализация схемы до 3НФ: [`docs/adr/002_database_choice.md`](docs/adr/002_database_choice.md)
+- ADR-003 — Миграция бэкенда с FastAPI на Spring Boot: [`docs/adr/003_spring_boot_migration.md`](docs/adr/003_spring_boot_migration.md)
