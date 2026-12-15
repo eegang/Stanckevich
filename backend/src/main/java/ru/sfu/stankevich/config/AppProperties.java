@@ -9,6 +9,7 @@ public class AppProperties {
     private Jwt jwt = new Jwt();
     private Cors cors = new Cors();
     private Storage storage = new Storage();
+    private Webhook webhook = new Webhook();
 
     public Jwt getJwt() {
         return jwt;
@@ -77,6 +78,35 @@ public class AppProperties {
 
         public void setUploadDir(String uploadDir) {
             this.uploadDir = uploadDir;
+        }
+    }
+
+    public Webhook getWebhook() {
+        return webhook;
+    }
+
+    public void setWebhook(Webhook webhook) {
+        this.webhook = webhook;
+    }
+
+    public static class Webhook {
+        private String url = "";
+        private long timeoutMs = 3000;
+
+        public String getUrl() {
+            return url;
+        }
+
+        public void setUrl(String url) {
+            this.url = url;
+        }
+
+        public long getTimeoutMs() {
+            return timeoutMs;
+        }
+
+        public void setTimeoutMs(long timeoutMs) {
+            this.timeoutMs = timeoutMs;
         }
     }
 }

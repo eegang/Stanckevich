@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,6 +39,7 @@ import ru.sfu.stankevich.security.UserPrincipal;
 import ru.sfu.stankevich.web.dto.AssignTechnicianPayload;
 import ru.sfu.stankevich.web.dto.CreateRequestPayload;
 import ru.sfu.stankevich.web.dto.PageResponse;
+import ru.sfu.stankevich.web.dto.PeriodReportDto;
 import ru.sfu.stankevich.web.dto.ReplaceRequestPayload;
 import ru.sfu.stankevich.web.dto.RequestDetailDto;
 import ru.sfu.stankevich.web.dto.RequestDto;
@@ -56,11 +58,14 @@ class RequestServiceTest {
     @Mock private AuditLogRepository auditLogRepository;
     @Mock private AuditService auditService;
     @Mock private NotificationService notificationService;
+    @Mock private WebhookService webhookService;
 
+    private IdempotencyService idempotencyService;
     private RequestService requestService;
 
     @BeforeEach
     void setUp() {
+        idempotencyService = new IdempotencyService();
         requestService =
                 new RequestService(
                         requestRepository,
@@ -72,7 +77,9 @@ class RequestServiceTest {
                         new AccessPolicy(),
                         new StatusTransitionPolicy(),
                         auditService,
-                        notificationService);
+                        notificationService,
+                        idempotencyService,
+                        webhookService);
     }
 
     @Test
@@ -345,6 +352,71 @@ class RequestServiceTest {
 
     private UserPrincipal principal(UUID id, Role role) {
         return new UserPrincipal(id, "user@test.com", "User", role, true);
+    }
+
+    @Test
+    void createWithSameIdempotencyKeyReturnsExistingRequestWithoutDuplicate() {
+        UUID clientId = UUID.randomUUID();
+        UUID reqId = UUID.randomUUID();
+        User client = user(clientId, "Клиент", Role.CLIENT);
+        RepairRequest existing = buildRequest(reqId, clientId, null, RequestStatus.NEW);
+
+        when(userRepository.findById(clientId)).thenReturn(Optional.of(client));
+        when(machineRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(requestRepository.save(any()))
+                .thenAnswer(
+                        inv -> {
+                            RepairRequest saved = inv.getArgument(0);
+                            saved.setId(reqId);
+                            return saved;
+                        });
+        when(userRepository.findAllByRoleAndActiveTrue(Role.MANAGER)).thenReturn(List.of());
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(existing));
+
+        UserPrincipal principal =
+                new UserPrincipal(clientId, "c@test.ru", "Клиент", Role.CLIENT, true);
+        CreateRequestPayload payload =
+                new CreateRequestPayload(
+                        "16K20", "Токарный станок", null, "Шум в шпинделе", "Иванов");
+
+        RequestDto first = requestService.create(payload, "key-123", principal);
+        RequestDto second = requestService.create(payload, "key-123", principal);
+
+        assertThat(first.id()).isEqualTo(reqId);
+        assertThat(second.id()).isEqualTo(reqId);
+        verify(requestRepository).save(any());
+        verify(webhookService).dispatchAfterCommit(eq("request_created"), any());
+    }
+
+    @Test
+    void getReportAggregatesStatusesAndRejectsInvalidRange() {
+        UUID managerId = UUID.randomUUID();
+        UUID techId = UUID.randomUUID();
+        UserPrincipal manager =
+                new UserPrincipal(managerId, "m@test.ru", "Менеджер", Role.MANAGER, true);
+
+        Instant from = Instant.parse("2026-12-01T00:00:00Z");
+        Instant to = Instant.parse("2026-12-16T00:00:00Z");
+
+        assertThatThrownBy(() -> requestService.getReport(to, from, manager))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("Invalid date range");
+
+        RepairRequest r1 =
+                buildRequest(
+                        UUID.randomUUID(), UUID.randomUUID(), techId, RequestStatus.IN_PROGRESS);
+        RepairRequest r2 =
+                buildRequest(UUID.randomUUID(), UUID.randomUUID(), techId, RequestStatus.DONE);
+        when(requestRepository.findAllByPeriod(from, to, null, null)).thenReturn(List.of(r1, r2));
+
+        PeriodReportDto report = requestService.getReport(from, to, manager);
+
+        assertThat(report.total()).isEqualTo(2);
+        assertThat(report.byStatus().inProgress()).isEqualTo(1);
+        assertThat(report.byStatus().done()).isEqualTo(1);
+        assertThat(report.byTechnician()).hasSize(1);
+        assertThat(report.byTechnician().get(0).active()).isEqualTo(1);
+        assertThat(report.byTechnician().get(0).done()).isEqualTo(1);
     }
 
     private User user(UUID id, String name, Role role) {

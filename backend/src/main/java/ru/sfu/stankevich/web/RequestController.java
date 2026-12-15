@@ -3,6 +3,7 @@ package ru.sfu.stankevich.web;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -24,6 +26,7 @@ import ru.sfu.stankevich.service.RequestService;
 import ru.sfu.stankevich.web.dto.AssignTechnicianPayload;
 import ru.sfu.stankevich.web.dto.CreateRequestPayload;
 import ru.sfu.stankevich.web.dto.PageResponse;
+import ru.sfu.stankevich.web.dto.PeriodReportDto;
 import ru.sfu.stankevich.web.dto.ReplaceRequestPayload;
 import ru.sfu.stankevich.web.dto.RequestDetailDto;
 import ru.sfu.stankevich.web.dto.RequestDto;
@@ -65,6 +68,14 @@ public class RequestController {
         return requestService.getStats(filterId, filterType, currentUser);
     }
 
+    @GetMapping("/report")
+    public PeriodReportDto report(
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+        return requestService.getReport(from, to, currentUser);
+    }
+
     @GetMapping("/{id}")
     public RequestDetailDto getById(
             @PathVariable UUID id, @AuthenticationPrincipal UserPrincipal currentUser) {
@@ -75,8 +86,9 @@ public class RequestController {
     @ResponseStatus(HttpStatus.CREATED)
     public RequestDto create(
             @Valid @RequestBody CreateRequestPayload payload,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal UserPrincipal currentUser) {
-        return requestService.create(payload, currentUser);
+        return requestService.create(payload, idempotencyKey, currentUser);
     }
 
     @PutMapping("/{id}")

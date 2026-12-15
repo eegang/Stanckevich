@@ -2,6 +2,13 @@
 
 Формат основан на принципах [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версионирование контракта — [Semantic Versioning 2.0.0](https://semver.org/lang/ru/).
 
+## [1.1.0] — 2026-12-16
+
+### Added
+- Заголовок `Idempotency-Key` в операции `POST /requests`: повторный вызов с тем же ключом возвращает ранее созданную заявку без создания дубликатов и повторных уведомлений.
+- Конечная точка `GET /requests/report?from=...&to=...` (`PeriodReportDto`, `TechnicianWorkloadDto`) для формирования агрегированного отчёта по заявкам за период и выгрузки CSV в панели менеджера.
+- Исходящие HTTP Webhook-уведомления (`WebhookService`, настраиваемый `WEBHOOK_URL`) при событиях `request_created`, `technician_assigned` и `status_changed`, выполняемые строго в `afterCommit` (при откате транзакции уведомления не отправляются).
+
 ## [1.0.0] — 2026-12-02
 
 ### Added

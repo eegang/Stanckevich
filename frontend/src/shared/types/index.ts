@@ -112,3 +112,20 @@ export interface PaginatedResponse<T> {
   data: T[];
   meta: PaginationMeta;
 }
+
+export interface TechnicianWorkload {
+  technician_id: string;
+  technician_name: string;
+  total: number;
+  active: number;
+  done: number;
+}
+
+export interface PeriodReport {
+  from: string;
+  to: string;
+  total: number;
+  by_status: StatusStats;
+  by_technician: TechnicianWorkload[];
+  requests: RepairRequest[];
+}

@@ -1,9 +1,13 @@
 package ru.sfu.stankevich.service;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -35,6 +39,7 @@ import ru.sfu.stankevich.web.dto.CommentDto;
 import ru.sfu.stankevich.web.dto.CreateRequestPayload;
 import ru.sfu.stankevich.web.dto.PageMetaDto;
 import ru.sfu.stankevich.web.dto.PageResponse;
+import ru.sfu.stankevich.web.dto.PeriodReportDto;
 import ru.sfu.stankevich.web.dto.ReplaceRequestPayload;
 import ru.sfu.stankevich.web.dto.RequestDetailDto;
 import ru.sfu.stankevich.web.dto.RequestDto;
@@ -62,6 +67,8 @@ public class RequestService {
     private final StatusTransitionPolicy statusTransitionPolicy;
     private final AuditService auditService;
     private final NotificationService notificationService;
+    private final IdempotencyService idempotencyService;
+    private final WebhookService webhookService;
 
     public RequestService(
             RepairRequestRepository requestRepository,
@@ -73,7 +80,9 @@ public class RequestService {
             AccessPolicy accessPolicy,
             StatusTransitionPolicy statusTransitionPolicy,
             AuditService auditService,
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            IdempotencyService idempotencyService,
+            WebhookService webhookService) {
         this.requestRepository = requestRepository;
         this.machineRepository = machineRepository;
         this.userRepository = userRepository;
@@ -84,6 +93,8 @@ public class RequestService {
         this.statusTransitionPolicy = statusTransitionPolicy;
         this.auditService = auditService;
         this.notificationService = notificationService;
+        this.idempotencyService = idempotencyService;
+        this.webhookService = webhookService;
     }
 
     @Transactional(readOnly = true)
@@ -179,8 +190,72 @@ public class RequestService {
         return RequestDetailDto.from(request, attachments, comments, auditLogs);
     }
 
+    @Transactional(readOnly = true)
+    public PeriodReportDto getReport(Instant from, Instant to, UserPrincipal currentUser) {
+        Instant effectiveTo = to != null ? to : Instant.now();
+        Instant effectiveFrom = from != null ? from : effectiveTo.minus(30, ChronoUnit.DAYS);
+        if (effectiveFrom.isAfter(effectiveTo)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid date range");
+        }
+
+        UUID clientId = currentUser.role() == Role.CLIENT ? currentUser.id() : null;
+        UUID assignedTo = currentUser.role() == Role.TECHNICIAN ? currentUser.id() : null;
+        List<RepairRequest> items =
+                requestRepository.findAllByPeriod(effectiveFrom, effectiveTo, clientId, assignedTo);
+
+        Map<RequestStatus, Long> statusCounts = new EnumMap<>(RequestStatus.class);
+        Map<UUID, long[]> techStats = new LinkedHashMap<>();
+        Map<UUID, String> techNames = new LinkedHashMap<>();
+
+        for (RepairRequest item : items) {
+            statusCounts.merge(item.getStatus(), 1L, Long::sum);
+            if (item.getAssignedTo() != null) {
+                UUID techId = item.getAssignedTo().getId();
+                techNames.putIfAbsent(techId, item.getAssignedTo().getFullName());
+                long[] counters = techStats.computeIfAbsent(techId, ignored -> new long[3]);
+                counters[0]++;
+                if (item.getStatus() == RequestStatus.DONE) {
+                    counters[2]++;
+                } else {
+                    counters[1]++;
+                }
+            }
+        }
+
+        List<PeriodReportDto.TechnicianWorkloadDto> byTechnician = new ArrayList<>();
+        for (Map.Entry<UUID, long[]> entry : techStats.entrySet()) {
+            long[] c = entry.getValue();
+            byTechnician.add(
+                    new PeriodReportDto.TechnicianWorkloadDto(
+                            entry.getKey(), techNames.get(entry.getKey()), c[0], c[1], c[2]));
+        }
+
+        return new PeriodReportDto(
+                effectiveFrom,
+                effectiveTo,
+                items.size(),
+                StatusStatsDto.fromMap(statusCounts),
+                byTechnician,
+                items.stream().map(RequestDto::from).toList());
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public RequestDto create(CreateRequestPayload payload, UserPrincipal currentUser) {
+        return create(payload, null, currentUser);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public RequestDto create(
+            CreateRequestPayload payload, String idempotencyKey, UserPrincipal currentUser) {
+        Optional<UUID> existingId = idempotencyService.find(currentUser.id(), idempotencyKey);
+        if (existingId.isPresent()) {
+            Optional<RepairRequest> existing =
+                    requestRepository.findWithRelationsById(existingId.get());
+            if (existing.isPresent()) {
+                return RequestDto.from(existing.get());
+            }
+        }
+
         User client =
                 userRepository
                         .findById(currentUser.id())
@@ -216,6 +291,9 @@ public class RequestService {
             notificationService.create(
                     manager, NotificationType.REQUEST_CREATED, "New request", message, saved);
         }
+
+        idempotencyService.recordAfterCommit(currentUser.id(), idempotencyKey, saved.getId());
+        webhookService.dispatchAfterCommit("request_created", saved);
 
         return RequestDto.from(saved);
     }
@@ -329,6 +407,7 @@ public class RequestService {
                 "You were assigned to a request",
                 "You were assigned to '" + saved.getMachine().getMachineName() + "'",
                 saved);
+        webhookService.dispatchAfterCommit("technician_assigned", saved);
 
         return RequestDto.from(saved);
     }
@@ -378,6 +457,7 @@ public class RequestService {
                         + nextStatus.getValue()
                         + "'",
                 saved);
+        webhookService.dispatchAfterCommit("status_changed", saved);
 
         return RequestDto.from(saved);
     }

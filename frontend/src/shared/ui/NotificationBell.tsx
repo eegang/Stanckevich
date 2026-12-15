@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bell, Check, ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
+import { useAuth } from "../../features/auth/model/auth";
 import { notificationsApi } from "../../services/api";
 import { formatDateTime } from "../lib/utils";
 import type { Notification } from "../types";
@@ -31,6 +32,7 @@ const TYPE_ICON: Record<string, string> = {
 
 export function NotificationBell() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -60,8 +62,18 @@ export function NotificationBell() {
       }
     }
 
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+      }
+    }
+
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   const handleNotificationClick = async (notification: Notification) => {
@@ -76,7 +88,8 @@ export function NotificationBell() {
 
     setIsOpen(false);
     if (notification.request_id) {
-      navigate(`/client/requests/${notification.request_id}`);
+      const prefix = user?.role || "client";
+      navigate(`/${prefix}/requests/${notification.request_id}`);
     }
   };
 
@@ -93,9 +106,12 @@ export function NotificationBell() {
   return (
     <div className="relative" ref={dropdownRef}>
       <button
+        type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="relative p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-full transition-colors"
+        className="relative p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
         aria-label="Уведомления"
+        aria-expanded={isOpen}
+        aria-haspopup="true"
       >
         <Bell className="h-5 w-5" />
         {unreadCount > 0 && (
