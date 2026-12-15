@@ -5,19 +5,21 @@ import {
   ArrowRight,
   CheckCircle,
   Clock,
+  Download,
   FileText,
   PauseCircle,
   Users,
   Wrench,
 } from "lucide-react";
 import { AppLayout } from "../widgets/layout/AppLayout";
+import { Button } from "../shared/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../shared/ui/Card";
 import { CardSkeleton } from "../shared/ui/Skeleton";
 import { StatusBadge } from "../shared/ui/StatusBadge";
 import { STATUS_CONFIG } from "../shared/lib/constants";
-import { formatDate } from "../shared/lib/utils";
+import { extractApiError, formatDate } from "../shared/lib/utils";
 import { requestsApi, usersApi } from "../services/api";
-import type { RepairRequest, StatusStats, User } from "../shared/types";
+import type { PeriodReport, RepairRequest, StatusStats, User } from "../shared/types";
 
 export default function ManagerDashboard() {
   const [stats, setStats] = useState<StatusStats | null>(null);
@@ -25,6 +27,15 @@ export default function ManagerDashboard() {
   const [unassigned, setUnassigned] = useState<RepairRequest[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reportFrom, setReportFrom] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 30);
+    return d.toISOString().slice(0, 10);
+  });
+  const [reportTo, setReportTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [report, setReport] = useState<PeriodReport | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState("");
 
   useEffect(() => {
     async function load() {
@@ -48,6 +59,46 @@ export default function ManagerDashboard() {
 
     load();
   }, []);
+
+  const handleGenerateReport = async () => {
+    setReportError("");
+    setReportLoading(true);
+    try {
+      const data = await requestsApi.getReport({
+        from: `${reportFrom}T00:00:00Z`,
+        to: `${reportTo}T23:59:59Z`,
+      });
+      setReport(data);
+    } catch (error) {
+      setReportError(extractApiError(error, "Не удалось сформировать отчёт за период"));
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!report) return;
+    const header = ["ID", "Станок", "Тип", "Клиент", "Статус", "Техник", "Создана"];
+    const rows = report.requests.map((r) => [
+      r.id,
+      r.machine_name,
+      r.machine_type,
+      r.client_name || "",
+      r.status,
+      r.assigned_technician_name || "Не назначен",
+      r.created_at,
+    ]);
+    const csv = [header, ...rows]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";"))
+      .join("\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `stankevich-report-${reportFrom}_${reportTo}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const technicians = useMemo(() => users.filter((user) => user.role === "technician"), [users]);
 
@@ -303,6 +354,101 @@ export default function ManagerDashboard() {
                   </tbody>
                 </table>
               </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <CardTitle>Отчёт по заявкам за период</CardTitle>
+              <p className="text-xs text-neutral-500 mt-0.5">
+                Агрегированная сводка и выгрузка реестра в CSV
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-xs text-neutral-600 flex items-center gap-1">
+                С
+                <input
+                  type="date"
+                  value={reportFrom}
+                  onChange={(e) => setReportFrom(e.target.value)}
+                  className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs text-neutral-900"
+                />
+              </label>
+              <label className="text-xs text-neutral-600 flex items-center gap-1">
+                По
+                <input
+                  type="date"
+                  value={reportTo}
+                  onChange={(e) => setReportTo(e.target.value)}
+                  className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs text-neutral-900"
+                />
+              </label>
+              <Button size="sm" onClick={handleGenerateReport} loading={reportLoading}>
+                Сформировать
+              </Button>
+              {report && (
+                <Button size="sm" variant="secondary" onClick={handleExportCsv}>
+                  <Download className="h-3.5 w-3.5" />
+                  CSV
+                </Button>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            {reportError && (
+              <div
+                role="alert"
+                className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              >
+                {reportError}
+              </div>
+            )}
+            {report ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
+                  <div className="rounded-lg border border-neutral-200 p-3">
+                    <div className="text-xs text-neutral-500">Всего</div>
+                    <div className="text-xl font-bold text-neutral-900">{report.total}</div>
+                  </div>
+                  <div className="rounded-lg border border-neutral-200 p-3">
+                    <div className="text-xs text-neutral-500">Новые</div>
+                    <div className="text-xl font-bold text-blue-600">{report.by_status.new}</div>
+                  </div>
+                  <div className="rounded-lg border border-neutral-200 p-3">
+                    <div className="text-xs text-neutral-500">В работе</div>
+                    <div className="text-xl font-bold text-amber-600">
+                      {report.by_status.in_progress}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-neutral-200 p-3">
+                    <div className="text-xs text-neutral-500">На паузе</div>
+                    <div className="text-xl font-bold text-red-600">{report.by_status.paused}</div>
+                  </div>
+                  <div className="rounded-lg border border-neutral-200 p-3">
+                    <div className="text-xs text-neutral-500">Готово</div>
+                    <div className="text-xl font-bold text-emerald-600">
+                      {report.by_status.done}
+                    </div>
+                  </div>
+                </div>
+                {report.by_technician.length > 0 && (
+                  <p className="text-xs text-neutral-600">
+                    Загрузка исполнителей:{" "}
+                    {report.by_technician
+                      .map(
+                        (t) =>
+                          `${t.technician_name} (${t.total}: в работе ${t.active}, готово ${t.done})`
+                      )
+                      .join(" · ")}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-neutral-500">
+                Выберите интервал дат и нажмите «Сформировать» для получения сводки за период.
+              </p>
             )}
           </CardContent>
         </Card>

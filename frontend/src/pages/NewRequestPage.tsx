@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeft, Image, Upload, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { AppLayout } from "../widgets/layout/AppLayout";
@@ -9,7 +9,7 @@ import { Select } from "../shared/ui/Select";
 import { Textarea } from "../shared/ui/Textarea";
 import { filesApi, requestsApi } from "../services/api";
 import { useAuth } from "../features/auth/model/auth";
-import { cn } from "../shared/lib/utils";
+import { classifyApiError, cn } from "../shared/lib/utils";
 
 const MACHINE_TYPES = [
   "Токарный станок",
@@ -34,7 +34,13 @@ export default function NewRequestPage() {
     contact_person: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<{ message: string; kind: string } | null>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const idempotencyKeyRef = useRef<string>(
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
 
   const update = (field: string, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -69,19 +75,23 @@ export default function NewRequestPage() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    setSubmitError(null);
     if (!validate() || !user) return;
 
     setLoading(true);
     try {
-      const created = await requestsApi.create({
-        client_id: user.id,
-        client_name: user.company_name || user.full_name,
-        machine_name: form.machine_name,
-        machine_type: form.machine_type,
-        serial_number: form.serial_number || undefined,
-        description: form.description,
-        contact_person: form.contact_person,
-      });
+      const created = await requestsApi.create(
+        {
+          client_id: user.id,
+          client_name: user.company_name || user.full_name,
+          machine_name: form.machine_name,
+          machine_type: form.machine_type,
+          serial_number: form.serial_number || undefined,
+          description: form.description,
+          contact_person: form.contact_person,
+        },
+        idempotencyKeyRef.current
+      );
 
       for (const file of files) {
         await filesApi.upload(created.id, file);
@@ -89,7 +99,8 @@ export default function NewRequestPage() {
 
       navigate(`/client/requests/${created.id}`);
     } catch (error) {
-      console.error(error);
+      const classified = classifyApiError(error, "Не удалось создать заявку. Проверьте данные.");
+      setSubmitError({ message: classified.message, kind: classified.kind });
     } finally {
       setLoading(false);
     }
@@ -112,6 +123,17 @@ export default function NewRequestPage() {
 
         <Card>
           <CardContent className="pt-6">
+            {submitError && (
+              <div
+                role="alert"
+                className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
+              >
+                <span className="font-medium">
+                  {submitError.kind === "client" ? "Ошибка заполнения: " : "Ошибка сервера: "}
+                </span>
+                {submitError.message}
+              </div>
+            )}
             <form onSubmit={handleSubmit} className="space-y-4">
               <Input
                 id="machine_name"

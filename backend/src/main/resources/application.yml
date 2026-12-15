@@ -53,3 +53,6 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
   storage:
     upload-dir: ${UPLOAD_DIR:./uploads}
+  webhook:
+    url: ${WEBHOOK_URL:}
+    timeout-ms: ${WEBHOOK_TIMEOUT_MS:3000}

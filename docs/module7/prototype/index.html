@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Интерактивный прототип ИС «Stankevich» (v1 / v2)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f5f5f5;
+    color: #171717;
+    line-height: 1.45;
+  }
+  .proto-bar {
+    background: #171717;
+    color: #fff;
+    padding: 12px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .proto-title { font-weight: 700; font-size: 14px; }
+  .proto-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pill {
+    border: 1px solid #404040;
+    background: #262626;
+    color: #e5e5e5;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .pill.active { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
+  .pill.v1.active { background: #dc2626; border-color: #dc2626; }
+  .pill.v2.active { background: #059669; border-color: #059669; }
+  .shell { max-width: 1120px; margin: 20px auto; padding: 0 20px 40px; }
+  .app-header {
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 12px;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+  }
+  .brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .nav { display: flex; gap: 8px; flex-wrap: wrap; }
+  .nav button {
+    border: none;
+    background: transparent;
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+    color: #525252;
+  }
+  .nav button.active { background: #171717; color: #fff; font-weight: 500; }
+  .bell-btn {
+    position: relative;
+    border: 1px solid #e5e5e5;
+    background: #fff;
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .badge-count {
+    background: #ef4444;
+    color: #fff;
+    border-radius: 999px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    margin-left: 4px;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .card {
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 16px;
+  }
+  .card h2 { font-size: 16px; margin-bottom: 4px; }
+  .muted { color: #737373; font-size: 12.5px; }
+  .stat-val { font-size: 26px; font-weight: 700; margin-top: 6px; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; color: #404040; }
+  .field input, .field select, .field textarea {
+    width: 100%;
+    border: 1px solid #d4d4d4;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    background: #fff;
+  }
+  .btn {
+    background: #171717;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .btn.secondary { background: #fff; color: #171717; border: 1px solid #d4d4d4; }
+  .alert {
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    margin-bottom: 12px;
+  }
+  .alert-err { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
+  .alert-ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; }
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .st-new { background: #eff6ff; color: #1d4ed8; }
+  .st-prog { background: #fffbeb; color: #b45309; }
+  .st-pause { background: #fef2f2; color: #b91c1c; }
+  .st-done { background: #ecfdf5; color: #047857; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+  th, td { border-bottom: 1px solid #e5e5e5; padding: 9px 8px; text-align: left; }
+  th { font-size: 11px; text-transform: uppercase; color: #737373; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <div class="proto-title">HTML-прототип ИС «Stankevich» (синхронизирован с OpenAPI 3.0.3 v1.1.0)</div>
+  <div class="proto-controls">
+    <span style="font-size:12px;color:#a3a3a3;">Версия макета:</span>
+    <button id="btn-v1" class="pill v1" onclick="setVersion('v1')">v1 (до проверки)</button>
+    <button id="btn-v2" class="pill v2 active" onclick="setVersion('v2')">v2 (после юзабилити-теста)</button>
+  </div>
+</div>
+
+<div class="shell">
+  <div class="app-header">
+    <div class="brand">Stankevich · ТОиР станков</div>
+    <div class="nav">
+      <button id="tab-new" class="active" onclick="showScreen('new')">Новая заявка</button>
+      <button id="tab-mgr" onclick="showScreen('mgr')">Панель менеджера</button>
+      <button id="tab-list" onclick="showScreen('list')">Реестр заявок</button>
+      <button id="tab-detail" onclick="showScreen('detail')">Карточка и статус</button>
+    </div>
+    <button class="bell-btn" onclick="showScreen('notif')">
+      Уведомления <span class="badge-count">2</span>
+    </button>
+  </div>
+
+  <!-- SCREEN: NEW REQUEST -->
+  <div id="screen-new" class="grid-2">
+    <div class="card">
+      <h2>Новая заявка (<code>POST /requests</code>)</h2>
+      <p class="muted" style="margin-bottom:12px;">Поля формы повторяют схему <code>CreateRequestPayload</code> из <code>openapi.yaml</code></p>
+
+      <div id="v1-error" class="alert alert-err hidden">
+        Validation failed: description size must be between 10 and 2000 (сырой ответ без перевода)
+      </div>
+      <div id="v2-error" class="alert alert-err">
+        <strong>Ошибка заполнения:</strong> Укажите причину и симптомы неисправности (минимум 10 символов). Введённые поля сохранены.
+      </div>
+
+      <div class="field">
+        <label>Название станка *</label>
+        <input value="Токарный станок 16К20">
+      </div>
+      <div class="field">
+        <label>Тип станка *</label>
+        <select><option>Токарный станок</option><option>Фрезерный станок</option><option>Станок ЧПУ</option></select>
+      </div>
+      <div class="field">
+        <label>Серийный номер</label>
+        <input value="SN-16K20-042">
+      </div>
+      <div class="field">
+        <label>Контактное лицо *</label>
+        <input value="Иванов Сергей">
+      </div>
+      <div class="field">
+        <label>Описание проблемы *</label>
+        <textarea rows="2">Стук в коробке подач при 800 об/мин</textarea>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <span id="idem-hint" class="muted"><code>Idempotency-Key: 8d9c8e70-...</code> (защита от дублей)</span>
+        <button class="btn" onclick="alert('Заявка отправлена с Idempotency-Key!')">Создать заявку</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Состояние экрана в прототипе</h2>
+      <p class="muted" style="margin-bottom:10px;">Сравнение UX-поведения в версиях v1 и v2:</p>
+      <div id="notes-v1" class="hidden">
+        <p style="font-size:13px;margin-bottom:8px;">• В <b>v1</b> при ошибке API пользователь видел непереведённый английский текст.</p>
+        <p style="font-size:13px;margin-bottom:8px;">• При повторном клике в момент задержки создавался дубликат заявки.</p>
+        <p style="font-size:13px;">• На панели менеджера отсутствовал отчёт за период.</p>
+      </div>
+      <div id="notes-v2">
+        <div class="alert alert-ok">Исправления v2 проверены с 4 участниками (0 ошибок):</div>
+        <p style="font-size:13px;margin-bottom:6px;">1. <b>RFC 9457 перевод:</b> <code>detail</code> переводится на русский с различением <code>4xx</code> и <code>5xx</code>.</p>
+        <p style="font-size:13px;margin-bottom:6px;">2. <b>Идемпотентность:</b> стабильный <code>Idempotency-Key</code> исключает дубликаты при двойном клике.</p>
+        <p style="font-size:13px;margin-bottom:6px;">3. <b>Доступность:</b> статусы используют иконки + текст, уведомления закрываются по <code>Esc</code>.</p>
+        <p style="font-size:13px;">4. <b>Отчётность:</b> менеджер формирует сводку за период и скачивает CSV.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCREEN: MANAGER DASHBOARD -->
+  <div id="screen-mgr" class="hidden">
+    <div class="grid-4">
+      <div class="card"><div class="muted">Новые</div><div class="stat-val" style="color:#1d4ed8;">3</div></div>
+      <div class="card"><div class="muted">В процессе</div><div class="stat-val" style="color:#b45309;">4</div></div>
+      <div class="card"><div class="muted">На паузе</div><div class="stat-val" style="color:#b91c1c;">1</div></div>
+      <div class="card"><div class="muted">Готово</div><div class="stat-val" style="color:#047857;">7</div></div>
+    </div>
+    <div id="mgr-report-block" class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <h2>Отчёт по заявкам за период (<code>GET /requests/report</code>)</h2>
+          <p class="muted">Доступно в версии v2: выбор интервала дат и выгрузка в CSV</p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="date" value="2026-11-16" style="padding:6px;border:1px solid #d4d4d4;border-radius:6px;">
+          <input type="date" value="2026-12-16" style="padding:6px;border:1px solid #d4d4d4;border-radius:6px;">
+          <button class="btn">Сформировать</button>
+          <button class="btn secondary">Экспорт CSV</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCREEN: REQUESTS LIST -->
+  <div id="screen-list" class="card hidden">
+    <h2>Реестр заявок (<code>GET /requests</code>)</h2>
+    <table>
+      <thead><tr><th>Станок</th><th>Клиент</th><th>Статус</th><th>Техник</th><th>Действие</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Токарный станок 16К20</td><td>ООО «СибМаш»</td>
+          <td><span class="status st-new">● Новая</span></td><td>Не назначен</td>
+          <td><button class="btn" onclick="alert('POST /requests/{id}/assign')">Назначить</button></td>
+        </tr>
+        <tr>
+          <td>Фрезерный ВМ127</td><td>ООО «МеталлСервис»</td>
+          <td><span class="status st-prog">◷ В процессе</span></td><td>Петров А.В.</td>
+          <td><button class="btn secondary" onclick="showScreen('detail')">Открыть</button></td>
+        </tr>
+        <tr>
+          <td>Станок ЧПУ Haas</td><td>ООО «СибМаш»</td>
+          <td><span class="status st-pause">⏸ Пауза</span></td><td>Сидоров И.Н.</td>
+          <td><button class="btn secondary" onclick="showScreen('detail')">Открыть</button></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- SCREEN: DETAIL & STATUS -->
+  <div id="screen-detail" class="card hidden">
+    <h2>Карточка заявки #16К20 — смена статуса (<code>POST /requests/{id}/status</code>)</h2>
+    <p class="muted" style="margin-bottom:12px;">Доступные переходы: <code>IN_PROGRESS → PAUSED | DONE</code></p>
+    <div class="field">
+      <label>Новый статус</label>
+      <select><option value="paused">Пауза (paused)</option><option value="done">Готово (done)</option></select>
+    </div>
+    <div id="pause-hint" class="alert alert-err" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
+      Для перевода заявки на «Паузу» обязательно укажите причину в комментарии (например, ожидание подшипника).
+    </div>
+    <div class="field">
+      <label>Комментарий *</label>
+      <textarea rows="2">Ожидание поставки подшипника шпинделя до 18.12</textarea>
+    </div>
+    <button class="btn" onclick="alert('Статус обновлён, клиент получил уведомление!')">Обновить статус</button>
+  </div>
+
+  <!-- SCREEN: NOTIFICATIONS -->
+  <div id="screen-notif" class="card hidden">
+    <h2>Уведомления пользователя (<code>GET /notifications</code>)</h2>
+    <p class="muted" style="margin-bottom:10px;" id="notif-route-info">Маршрутизация в v2 учитывает роль текущего пользователя (<code>/{role}/requests/{id}</code>).</p>
+    <div class="card" style="margin-bottom:8px;background:#eff6ff;">
+      <strong>Новая заявка</strong> · 2 мин назад<br>
+      <span class="muted">Клиент Иван Петров создал заявку «Токарный станок 16К20»</span>
+    </div>
+    <div class="card" style="margin-bottom:0;">
+      <strong>Назначен исполнитель</strong> · 10 мин назад<br>
+      <span class="muted">Вы назначены исполнителем на заявку «Фрезерный ВМ127»</span>
+    </div>
+  </div>
+</div>
+
+<script>
+function showScreen(name) {
+  ["new", "mgr", "list", "detail", "notif"].forEach((id) => {
+    document.getElementById("screen-" + id).classList.toggle("hidden", id !== name);
+    const tab = document.getElementById("tab-" + id);
+    if (tab) tab.classList.toggle("active", id === name);
+  });
+}
+function setVersion(ver) {
+  const isV1 = ver === "v1";
+  document.getElementById("btn-v1").classList.toggle("active", isV1);
+  document.getElementById("btn-v2").classList.toggle("active", !isV1);
+  document.getElementById("v1-error").classList.toggle("hidden", !isV1);
+  document.getElementById("v2-error").classList.toggle("hidden", isV1);
+  document.getElementById("idem-hint").classList.toggle("hidden", isV1);
+  document.getElementById("notes-v1").classList.toggle("hidden", !isV1);
+  document.getElementById("notes-v2").classList.toggle("hidden", isV1);
+  document.getElementById("mgr-report-block").classList.toggle("hidden", isV1);
+  document.getElementById("pause-hint").classList.toggle("hidden", isV1);
+  document.getElementById("notif-route-info").textContent = isV1
+    ? "В v1 клик всегда вёл на /client/requests/{id} (ошибка для менеджера и техника)."
+    : "Маршрутизация в v2 учитывает роль текущего пользователя (/{role}/requests/{id}).";
+}
+const params = new URLSearchParams(window.location.search);
+if (params.get("ver") === "v1") setVersion("v1");
+if (params.get("screen")) showScreen(params.get("screen"));
+</script>
+</body>
+</html>

@@ -6,6 +6,7 @@ import type {
   Comment,
   Notification,
   PaginatedResponse,
+  PeriodReport,
   RepairRequest,
   RequestDetail,
   StatusStats,
@@ -82,8 +83,16 @@ export class RequestsApiAdapter {
     return this.http.get<RequestDetail>(`/requests/${id}`);
   }
 
-  create(data: Partial<RepairRequest>): Promise<RepairRequest> {
-    return this.http.post<RepairRequest>("/requests", data);
+  create(data: Partial<RepairRequest>, idempotencyKey?: string): Promise<RepairRequest> {
+    return this.http.post<RepairRequest>(
+      "/requests",
+      data,
+      idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : undefined
+    );
+  }
+
+  getReport(params: { from?: string; to?: string } = {}): Promise<PeriodReport> {
+    return this.http.get<PeriodReport>("/requests/report", { params });
   }
 
   update(id: string, data: Partial<RepairRequest>): Promise<RepairRequest> {

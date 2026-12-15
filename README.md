@@ -127,3 +127,17 @@
 - Журнал изменений API: [`docs/api/changelog.md`](docs/api/changelog.md)
 - Коллекция автотестов Bruno: [`tests/api/`](tests/api/)
 - Отчёт о тестировании контракта и RBAC: [`docs/module6/api_test_report.md`](docs/module6/api_test_report.md)
+
+### 8. Интерфейс (Модуль 7)
+- **Способ сборки:** классическая разработка SPA на React 19 + TypeScript + Tailwind CSS (`frontend/src/`) поверх REST API — см. [`docs/module7/adr/004_interface_approach.md`](docs/module7/adr/004_interface_approach.md).
+- **Перечень экранов (11 маршрутов):** `/login`, `/register`, `/client/dashboard`, `/client/requests`, `/client/requests/new`, `/client/requests/:id`, `/manager/dashboard` (с отчётом за период и CSV), `/manager/requests`, `/manager/users`, `/technician/dashboard`, `/technician/requests` — см. [`docs/module7/ui_spec.md`](docs/module7/ui_spec.md).
+- **Адреса сред и порядок доступа:**
+  - Frontend (Vite dev / preview): `http://localhost:5173` (`npm --prefix frontend run dev`)
+  - Backend API (Spring Boot): `http://localhost:8080/api`
+  - Mock-сервер OpenAPI (Prism): `http://localhost:4010` (`npm run api:mock`)
+  - Тестовые учётные записи из миграции `V003`: `client@test.com` / `password123` (клиент), `manager@test.com` / `password123` (менеджер).
+- **Документация и артефакты Модуля 7:**
+  - UX-спецификация экранов и RFC 9457: [`docs/module7/ui_spec.md`](docs/module7/ui_spec.md)
+  - Интерактивный HTML-прототип и протокол тестирования: [`docs/module7/prototype/index.html`](docs/module7/prototype/index.html), [`docs/module7/prototype/usability_testing_protocol.md`](docs/module7/prototype/usability_testing_protocol.md)
+  - ADR 004 (сравнение способов сборки и план отката): [`docs/module7/adr/004_interface_approach.md`](docs/module7/adr/004_interface_approach.md)
+  - Автоматизация бизнес-процессов и сквозной прогон: [`docs/module7/automation/README.md`](docs/module7/automation/README.md)

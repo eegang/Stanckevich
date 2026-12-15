@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Stankevich API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     REST API информационной системы учёта станочного оборудования и управления заявками на ремонт и ТО «Stankevich».
     Формат ошибок соответствует стандарту RFC 9457 (`application/problem+json`).
@@ -207,6 +207,15 @@ paths:
       operationId: createRequest
       security:
         - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Ключ идемпотентности для предотвращения дублирования заявки при повторной отправке
+          schema:
+            type: string
+            maxLength: 128
+            example: 8d9c8e70-4c68-4f88-9b70-9c7421d58c01
       requestBody:
         required: true
         content:
@@ -256,6 +265,42 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StatusStatsDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests/report:
+    get:
+      tags: [Requests]
+      summary: Отчёт по заявкам за выбранный период
+      operationId: getRequestReport
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: Начало периода (ISO-8601 date-time; по умолчанию 30 дней назад)
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: Конец периода (ISO-8601 date-time; по умолчанию текущий момент)
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Сводный отчёт по заявкам за период
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodReportDto'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1253,3 +1298,46 @@ components:
         success:
           type: boolean
           example: true
+
+    TechnicianWorkloadDto:
+      type: object
+      required: [technician_id, technician_name, total, active, done]
+      properties:
+        technician_id:
+          type: string
+          format: uuid
+        technician_name:
+          type: string
+        total:
+          type: integer
+          format: int64
+        active:
+          type: integer
+          format: int64
+        done:
+          type: integer
+          format: int64
+
+    PeriodReportDto:
+      type: object
+      required: [from, to, total, by_status, by_technician, requests]
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          format: int64
+        by_status:
+          $ref: '#/components/schemas/StatusStatsDto'
+        by_technician:
+          type: array
+          items:
+            $ref: '#/components/schemas/TechnicianWorkloadDto'
+        requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestDto'

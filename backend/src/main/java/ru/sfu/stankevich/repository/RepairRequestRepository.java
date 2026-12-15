@@ -1,5 +1,6 @@
 package ru.sfu.stankevich.repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +35,23 @@ public interface RepairRequestRepository
             """)
     List<Object[]> countGroupedByStatus(
             @Param("clientId") UUID clientId, @Param("assignedTo") UUID assignedTo);
+
+    @EntityGraph(attributePaths = {"client", "machine", "assignedTo"})
+    @Query(
+            """
+            SELECT r
+            FROM RepairRequest r
+            WHERE r.createdAt >= :from
+              AND r.createdAt <= :to
+              AND (:clientId IS NULL OR r.client.id = :clientId)
+              AND (:assignedTo IS NULL OR r.assignedTo.id = :assignedTo)
+            ORDER BY r.createdAt DESC
+            """)
+    List<RepairRequest> findAllByPeriod(
+            @Param("from") Instant from,
+            @Param("to") Instant to,
+            @Param("clientId") UUID clientId,
+            @Param("assignedTo") UUID assignedTo);
 
     interface StatusCountProjection {
         RequestStatus getStatus();
