@@ -21,9 +21,4 @@ class IdempotencyServiceTest {
         assertThat(service.find(userA, "idem-1")).contains(reqId);
         assertThat(service.find(userB, "idem-1")).isEmpty();
     }
-
-    @Test
-    void deliberateFailureSimulationForCiGate() {
-        assertThat(1).isEqualTo(2);
-    }
 }
