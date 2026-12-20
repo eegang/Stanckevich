@@ -49,4 +49,15 @@
 
 ## 4. Протокол моделирования отказа и проверки воспроизводимости
 
-*Заполняется точными ID запусков GitHub Actions после выполнения прогонов на PR #8.*
+1. **Моделирование отказа (`cf63342`, run [`50660396560`](https://github.com/eegang/Stanckevich/actions/runs/50660396560)):**
+   - В `IdempotencyServiceTest` добавлен намеренно падающий тест `deliberateFailureSimulationForCiGate` (`assertThat(1).isEqualTo(2)`).
+   - Результат конвейера: `build` (`pass`, 1m17s), `static-analysis` (`pass`, 48s), `test` (**`fail`**, 28s — `Tests run: 41, Failures: 1`), `docker-build` (`skipping`), `publish` (`skipping`).
+   - Скриншот: [`screenshots/03_ci_failed_and_pr_blocked.png`](screenshots/03_ci_failed_and_pr_blocked.png).
+2. **Устранение ошибки и успешный прогон (`4d7071e`, run [`50661851290`](https://github.com/eegang/Stanckevich/actions/runs/50661851290)):**
+   - Коммит `cf63342` откачен (`git revert`), на этапе `static-analysis` зафиксирован и устранён повторным запуском временный сбой сети Maven Central при загрузке `apache-maven-3.10.2-bin.zip`.
+   - Итог всех 5 этапов: `build` (`pass`, 43s), `static-analysis` (`pass`, 58s), `test` (`pass`, 32s), `docker-build` (`pass`, 2m7s), `publish` (`pass`, 34s — образ опубликован в `ghcr.io/eegang/stanckevich`).
+   - Статус PR #8: `mergeStateStatus: CLEAN`. Скриншот: [`screenshots/04_ci_green_ghcr_and_pr_ready.png`](screenshots/04_ci_green_ghcr_and_pr_ready.png).
+3. **Проверка сохранности данных в томе `pgdata` и воспроизводимости:**
+   - Скриншоты локального запуска и перезапуска контейнеров: [`screenshots/01_docker_build_and_compose.png`](screenshots/01_docker_build_and_compose.png), [`screenshots/02_volume_persistence_check.png`](screenshots/02_volume_persistence_check.png).
+   - После `docker compose down && docker compose up -d` заявка `ec4b9343-fb26-4fb3-ac9c-0e0766ba0fa5` сохранилась в PostgreSQL (`HTTP 200`, `total_requests = 4`).
+   - Развёртывание из чистого клона (`/tmp/stankevich-clean-repro`) выполнено строго по [`deployment_instruction.md`](deployment_instruction.md) без ручных правок.
