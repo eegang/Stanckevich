@@ -141,3 +141,15 @@
   - Интерактивный HTML-прототип и протокол тестирования: [`docs/module7/prototype/index.html`](docs/module7/prototype/index.html), [`docs/module7/prototype/usability_testing_protocol.md`](docs/module7/prototype/usability_testing_protocol.md)
   - ADR 004 (сравнение способов сборки и план отката): [`docs/module7/adr/004_interface_approach.md`](docs/module7/adr/004_interface_approach.md)
   - Автоматизация бизнес-процессов и сквозной прогон: [`docs/module7/automation/README.md`](docs/module7/automation/README.md)
+
+### 9. Контейнеризация и конвейер CI/CD (Модуль 8)
+- **Быстрый запуск в Docker Compose:**
+  ```bash
+  cp .env.example .env       # задайте POSTGRES_PASSWORD и JWT_SECRET
+  docker compose up -d --build
+  curl -s http://localhost:8080/api/health
+  ```
+  Подробная пошаговая инструкция: [`docs/module8/deployment_instruction.md`](docs/module8/deployment_instruction.md).
+- **Конфигурационные файлы:** корневой multi-stage [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), [`docker-compose.yml`](docker-compose.yml), [`.env.example`](.env.example).
+- **Конвейер CI/CD (GitHub Actions + GHCR):** [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) (`build` → `static-analysis` / `test` → `docker-build` → `publish` в `ghcr.io/eegang/stanckevich`).
+- **Паспорт инструментария и защита `main`:** [`docs/module8/ci_cd_passport.md`](docs/module8/ci_cd_passport.md).
