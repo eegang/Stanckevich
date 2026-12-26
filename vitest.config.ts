@@ -15,11 +15,22 @@ export default defineConfig({
       reporter: ["text", "html", "json-summary"],
       reportsDirectory: "./frontend/coverage",
       include: [
-        "frontend/src/shared/lib/**/*.ts",
-        "frontend/src/shared/api/adapters.ts",
-        "frontend/src/features/auth/model/**/*.ts",
+        "frontend/src/shared/**/*.ts",
+        "frontend/src/features/**/*.ts",
       ],
-      exclude: ["**/*.test.ts", "**/*.test.tsx"],
+      exclude: [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/index.ts",
+        "**/types.ts",
+        "**/*.d.ts",
+      ],
+      thresholds: {
+        statements: 80,
+        branches: 80,
+        functions: 80,
+        lines: 80,
+      },
     },
   },
 });

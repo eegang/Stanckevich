@@ -13,9 +13,11 @@ info:
     url: https://opensource.org/licenses/MIT
 
 servers:
-  - url: http://localhost:8080/api
+  - url: /api
+    description: Базовый путь REST API (через Nginx proxy или Spring Boot)
+  - url: http://127.0.0.1:8080/api
     description: Локальный сервер Spring Boot
-  - url: http://localhost:4010
+  - url: http://127.0.0.1:4010
     description: Локальный mock-сервер Prism (контрактная заглушка)
 
 tags:
@@ -48,8 +50,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: База данных недоступна (деградированное состояние сервиса)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example:
+                status: degraded
+                database: unavailable
 
   /auth/register:
     post:
@@ -158,7 +171,7 @@ paths:
             $ref: '#/components/schemas/RequestStatus'
         - name: search
           in: query
-          description: Поиск по названию, серийному номеру или описанию
+          description: Поиск по названию, типу оборудования, серийному номеру или описанию
           schema:
             type: string
         - name: sort
@@ -186,6 +199,11 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: unassigned
+          in: query
+          description: Фильтр заявок без назначенного техника (`true` — только `assigned_to IS NULL`)
+          schema:
+            type: boolean
       responses:
         '200':
           description: Постраничный список заявок
@@ -233,8 +251,33 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /requests/workload:
+    get:
+      tags: [Requests]
+      summary: Загрузка активных техников по всем заявкам (только для менеджера)
+      operationId: getTechnicianWorkload
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Сводка загрузки по каждому активному технику, отсортированная по ФИО
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TechnicianWorkloadDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -320,6 +363,7 @@ paths:
     get:
       tags: [Requests]
       summary: Получение детальной карточки заявки
+      description: Для роли `client` поле `internal_notes` маскируется (`null`), а `audit_logs` возвращается пустым массивом `[]`.
       operationId: getRequestById
       security:
         - bearerAuth: []
@@ -367,6 +411,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
@@ -398,6 +444,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
@@ -580,6 +628,7 @@ paths:
     post:
       tags: [Attachments]
       summary: Загрузка фотографии или документа к заявке
+      description: Проверяются MIME-тип и magic bytes (PNG, JPEG, WEBP, PDF). Максимальный размер файла — 10 МБ.
       operationId: uploadAttachment
       security:
         - bearerAuth: []
@@ -609,6 +658,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -645,6 +696,79 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /requests/{requestId}/attachments/{attachmentId}/download:
+    parameters:
+      - name: requestId
+        in: path
+        required: true
+        description: Идентификатор заявки (UUID)
+        schema:
+          type: string
+          format: uuid
+      - name: attachmentId
+        in: path
+        required: true
+        description: Идентификатор вложения (UUID)
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Attachments]
+      summary: Авторизованное скачивание файла вложения
+      description: >-
+        Требует Bearer JWT и проверки прав доступа `AccessPolicy`.
+        Возвращает заголовки безопасности `X-Content-Type-Options: nosniff`,
+        `Cache-Control: private, no-store`, `Content-Security-Policy: default-src 'none'; sandbox`
+        и `Content-Disposition` (`attachment` для PDF, `inline` для изображений).
+      operationId: downloadAttachment
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Бинарное содержимое вложения
+          headers:
+            X-Content-Type-Options:
+              schema:
+                type: string
+                example: nosniff
+            Cache-Control:
+              schema:
+                type: string
+                example: private, no-store
+            Content-Security-Policy:
+              schema:
+                type: string
+                example: "default-src 'none'; sandbox"
+            Content-Disposition:
+              schema:
+                type: string
+                example: attachment; filename="report.pdf"
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /requests/{requestId}/audit:
     parameters:
       - name: requestId
@@ -656,7 +780,7 @@ paths:
           format: uuid
     get:
       tags: [Attachments]
-      summary: Получение журнала аудита операций по заявке
+      summary: Получение журнала аудита операций по заявке (только для менеджера и техника; клиенту 403)
       operationId: listAuditLogs
       security:
         - bearerAuth: []
@@ -685,6 +809,15 @@ paths:
       operationId: listNotifications
       security:
         - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Максимальное число возвращаемых уведомлений (1..200)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
       responses:
         '200':
           description: Список уведомлений
@@ -794,7 +927,7 @@ paths:
   /users/technicians:
     get:
       tags: [Users]
-      summary: Список активных техников
+      summary: Список активных техников (доступно менеджеру и технику; клиенту 403)
       operationId: listTechnicians
       security:
         - bearerAuth: []
@@ -809,6 +942,8 @@ paths:
                   $ref: '#/components/schemas/UserDto'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -865,7 +1000,7 @@ components:
             status: 404
             detail: Request not found
     Conflict:
-      description: Конфликт целостности данных (409 Conflict)
+      description: Конфликт целостности данных или оптимистичной блокировки (409 Conflict)
       content:
         application/problem+json:
           schema:
@@ -874,7 +1009,18 @@ components:
             type: https://stankevich.sfu.ru/problems/conflict
             title: Conflict
             status: 409
-            detail: Data integrity conflict
+            detail: Email already registered
+    PayloadTooLarge:
+      description: Размер загружаемого файла превышает 10 МБ (413 Payload Too Large)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/payload-too-large
+            title: Payload Too Large
+            status: 413
+            detail: File size exceeds maximum allowed limit (10 MB)
     UnprocessableEntity:
       description: Ошибка валидации входной схемы (422 Unprocessable Entity)
       content:
@@ -966,9 +1112,11 @@ components:
         email:
           type: string
           format: email
+          maxLength: 255
         password:
           type: string
           minLength: 6
+          maxLength: 72
         full_name:
           type: string
           maxLength: 150
@@ -1050,6 +1198,9 @@ components:
           format: uuid
         internal_notes:
           type: string
+        comment:
+          type: string
+          description: Комментарий при смене статуса (обязателен при переходе в `paused`)
 
     AssignTechnicianPayload:
       type: object
@@ -1207,6 +1358,8 @@ components:
           type: integer
         url:
           type: string
+          description: Относительный путь авторизованного скачивания вложения (`/requests/{requestId}/attachments/{attachmentId}/download`)
+          example: /requests/ec4b9343-fb26-4fb3-ac9c-0e0766ba0fa5/attachments/6f8b3c1e-1234-4a5b-9c0d-112233445566/download
         created_at:
           type: string
           format: date-time

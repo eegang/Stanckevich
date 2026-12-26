@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, CheckCircle, Clock, FileText, PauseCircle, PlusCircle } from "lucide-react";
 import { AppLayout } from "../widgets/layout/AppLayout";
@@ -8,7 +8,7 @@ import { EmptyState } from "../shared/ui/EmptyState";
 import { CardSkeleton } from "../shared/ui/Skeleton";
 import { StatusBadge } from "../shared/ui/StatusBadge";
 import { STATUS_CONFIG } from "../shared/lib/constants";
-import { formatDate } from "../shared/lib/utils";
+import { extractApiError, formatDate } from "../shared/lib/utils";
 import { requestsApi } from "../services/api";
 import { useAuth } from "../features/auth/model/auth";
 import type { RepairRequest, StatusStats } from "../shared/types";
@@ -18,26 +18,30 @@ export default function ClientDashboard() {
   const [stats, setStats] = useState<StatusStats | null>(null);
   const [recent, setRecent] = useState<RepairRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const [statsResponse, requestsResponse] = await Promise.all([
+        requestsApi.getStats({ filter_id: user.id, filter_type: "client" }),
+        requestsApi.getAll({ client_id: user.id, page: 1, limit: 5 }),
+      ]);
+      setStats(statsResponse);
+      setRecent(requestsResponse.data);
+    } catch (error) {
+      console.error(error);
+      setLoadError(extractApiError(error, "Не удалось загрузить данные дашборда"));
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
 
   useEffect(() => {
-    async function load() {
-      if (!user) return;
-      try {
-        const [statsResponse, requestsResponse] = await Promise.all([
-          requestsApi.getStats({ filter_id: user.id, filter_type: "client" }),
-          requestsApi.getAll({ client_id: user.id, page: 1, limit: 5 }),
-        ]);
-        setStats(statsResponse);
-        setRecent(requestsResponse.data);
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    load();
-  }, [user]);
+    void load();
+  }, [load]);
 
   const statCards = [
     { key: "new" as const, label: "Новые", icon: FileText, color: STATUS_CONFIG.new.color },
@@ -71,6 +75,18 @@ export default function ClientDashboard() {
             </Button>
           </Link>
         </div>
+
+        {loadError && (
+          <div
+            role="alert"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            <span>{loadError}</span>
+            <Button size="sm" variant="secondary" onClick={() => void load()}>
+              Повторить
+            </Button>
+          </div>
+        )}
 
         {loading ? (
           <CardSkeleton count={4} />
@@ -125,6 +141,8 @@ export default function ClientDashboard() {
                   </div>
                 ))}
               </div>
+            ) : loadError ? (
+              <p className="text-sm text-red-600 py-4 text-center">{loadError}</p>
             ) : recent.length === 0 ? (
               <EmptyState
                 title="Заявок пока нет"

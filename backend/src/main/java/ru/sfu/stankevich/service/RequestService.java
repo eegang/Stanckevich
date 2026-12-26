@@ -7,8 +7,12 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -16,7 +20,10 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import ru.sfu.stankevich.domain.Machine;
 import ru.sfu.stankevich.domain.RepairRequest;
 import ru.sfu.stankevich.domain.User;
@@ -69,7 +76,11 @@ public class RequestService {
     private final NotificationService notificationService;
     private final IdempotencyService idempotencyService;
     private final WebhookService webhookService;
+    private final AttachmentService attachmentService;
+    private final TransactionTemplate requiredTx;
+    private final TransactionTemplate requiresNewTx;
 
+    @Autowired
     public RequestService(
             RepairRequestRepository requestRepository,
             MachineRepository machineRepository,
@@ -82,7 +93,9 @@ public class RequestService {
             AuditService auditService,
             NotificationService notificationService,
             IdempotencyService idempotencyService,
-            WebhookService webhookService) {
+            WebhookService webhookService,
+            AttachmentService attachmentService,
+            PlatformTransactionManager transactionManager) {
         this.requestRepository = requestRepository;
         this.machineRepository = machineRepository;
         this.userRepository = userRepository;
@@ -95,6 +108,16 @@ public class RequestService {
         this.notificationService = notificationService;
         this.idempotencyService = idempotencyService;
         this.webhookService = webhookService;
+        this.attachmentService = attachmentService;
+        if (transactionManager != null) {
+            this.requiredTx = new TransactionTemplate(transactionManager);
+            this.requiresNewTx = new TransactionTemplate(transactionManager);
+            this.requiresNewTx.setPropagationBehavior(
+                    TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        } else {
+            this.requiredTx = null;
+            this.requiresNewTx = null;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -107,6 +130,31 @@ public class RequestService {
             String order,
             UUID clientId,
             UUID assignedTo,
+            UserPrincipal currentUser) {
+        return list(
+                page,
+                limit,
+                status,
+                search,
+                sortField,
+                order,
+                clientId,
+                assignedTo,
+                null,
+                currentUser);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<RequestDto> list(
+            int page,
+            int limit,
+            RequestStatus status,
+            String search,
+            String sortField,
+            String order,
+            UUID clientId,
+            UUID assignedTo,
+            Boolean unassigned,
             UserPrincipal currentUser) {
         String mappedSort = SORT_WHITELIST.get(sortField);
         if (mappedSort == null) {
@@ -124,9 +172,12 @@ public class RequestService {
         Pageable pageable = PageRequest.of(page - 1, limit, Sort.by(direction, mappedSort));
         Specification<RepairRequest> spec =
                 RepairRequestSpecifications.withFilters(
-                        currentUser, status, search, clientId, assignedTo);
+                        currentUser, status, search, clientId, assignedTo, unassigned);
         Page<RepairRequest> result = requestRepository.findAll(spec, pageable);
-        List<RequestDto> items = result.getContent().stream().map(RequestDto::from).toList();
+        List<RequestDto> items =
+                result.getContent().stream()
+                        .map(req -> RequestDto.from(req, currentUser.role()))
+                        .toList();
         long total = result.getTotalElements();
         int pages = total == 0 ? 0 : (int) Math.ceil((double) total / limit);
 
@@ -159,16 +210,56 @@ public class RequestService {
         return StatusStatsDto.fromMap(counts);
     }
 
+    @Transactional(readOnly = true)
+    public List<PeriodReportDto.TechnicianWorkloadDto> getTechnicianWorkload(
+            UserPrincipal currentUser) {
+        if (currentUser == null || currentUser.role() != Role.MANAGER) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN, "Only managers can view technician workload");
+        }
+
+        List<User> activeTechnicians =
+                userRepository.findAllByRoleAndActiveTrueOrderByFullNameAsc(Role.TECHNICIAN);
+        Map<UUID, long[]> statsByTech = new LinkedHashMap<>();
+        for (Object[] row : requestRepository.countGroupedByTechnicianAndStatus()) {
+            UUID techId = (UUID) row[0];
+            RequestStatus status = (RequestStatus) row[1];
+            long count = ((Number) row[2]).longValue();
+            long[] counters = statsByTech.computeIfAbsent(techId, ignored -> new long[3]);
+            counters[0] += count;
+            if (status == RequestStatus.DONE) {
+                counters[2] += count;
+            } else {
+                counters[1] += count;
+            }
+        }
+
+        List<PeriodReportDto.TechnicianWorkloadDto> workload = new ArrayList<>();
+        for (User tech : activeTechnicians) {
+            long[] counters = statsByTech.getOrDefault(tech.getId(), new long[3]);
+            workload.add(
+                    new PeriodReportDto.TechnicianWorkloadDto(
+                            tech.getId(),
+                            tech.getFullName(),
+                            counters[0],
+                            counters[1],
+                            counters[2]));
+        }
+        return workload;
+    }
+
     /**
      * Возвращает детальную карточку заявки с вложениями, комментариями и журналом аудита.
      *
      * @param id идентификатор заявки
-     * @param currentUser текущий пользователь (для клиента скрываются внутренние комментарии)
+     * @param currentUser текущий пользователь (для клиента скрываются внутренние заметки,
+     *     внутренние комментарии и журнал аудита)
      * @return детальное представление заявки
      */
     @Transactional(readOnly = true)
     public RequestDetailDto getById(UUID id, UserPrincipal currentUser) {
         RepairRequest request = loadAuthorizedRequest(id, currentUser);
+        boolean isClient = currentUser.role() == Role.CLIENT;
 
         List<AttachmentDto> attachments =
                 attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(id).stream()
@@ -176,18 +267,20 @@ public class RequestService {
                         .toList();
 
         List<CommentDto> comments =
-                (currentUser.role() == Role.CLIENT
+                (isClient
                                 ? commentRepository
                                         .findAllByRequestIdAndInternalFalseOrderByCreatedAtAsc(id)
                                 : commentRepository.findAllByRequestIdOrderByCreatedAtAsc(id))
                         .stream().map(CommentDto::from).toList();
 
         List<AuditLogDto> auditLogs =
-                auditLogRepository.findAllByRequestIdOrderByCreatedAtDesc(id).stream()
-                        .map(AuditLogDto::from)
-                        .toList();
+                isClient
+                        ? List.of()
+                        : auditLogRepository.findAllByRequestIdOrderByCreatedAtDesc(id).stream()
+                                .map(AuditLogDto::from)
+                                .toList();
 
-        return RequestDetailDto.from(request, attachments, comments, auditLogs);
+        return RequestDetailDto.from(request, attachments, comments, auditLogs, currentUser.role());
     }
 
     @Transactional(readOnly = true)
@@ -236,23 +329,55 @@ public class RequestService {
                 items.size(),
                 StatusStatsDto.fromMap(statusCounts),
                 byTechnician,
-                items.stream().map(RequestDto::from).toList());
+                items.stream().map(req -> RequestDto.from(req, currentUser.role())).toList());
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public RequestDto create(CreateRequestPayload payload, UserPrincipal currentUser) {
         return create(payload, null, currentUser);
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public RequestDto create(
             CreateRequestPayload payload, String idempotencyKey, UserPrincipal currentUser) {
-        Optional<UUID> existingId = idempotencyService.find(currentUser.id(), idempotencyKey);
-        if (existingId.isPresent()) {
-            Optional<RepairRequest> existing =
-                    requestRepository.findWithRelationsById(existingId.get());
+        String normalizedKey = idempotencyService.normalizeAndValidateKey(idempotencyKey);
+        String payloadHash = computeCreatePayloadHash(payload);
+
+        if (normalizedKey != null) {
+            Optional<RequestDto> existing =
+                    findIdempotentReplay(currentUser, normalizedKey, payloadHash);
             if (existing.isPresent()) {
-                return RequestDto.from(existing.get());
+                return existing.get();
+            }
+        }
+
+        try {
+            return executeInTransaction(
+                    () -> createInTransaction(payload, normalizedKey, payloadHash, currentUser));
+        } catch (DataIntegrityViolationException ex) {
+            if (normalizedKey != null) {
+                Optional<RequestDto> existing =
+                        findIdempotentReplay(currentUser, normalizedKey, payloadHash);
+                if (existing.isPresent()) {
+                    return existing.get();
+                }
+            }
+            throw ex;
+        }
+    }
+
+    private RequestDto createInTransaction(
+            CreateRequestPayload payload,
+            String normalizedKey,
+            String payloadHash,
+            UserPrincipal currentUser) {
+        if (normalizedKey != null) {
+            Optional<UUID> existingId =
+                    idempotencyService.find(currentUser.id(), normalizedKey, payloadHash);
+            if (existingId.isPresent()) {
+                Optional<RepairRequest> existing =
+                        requestRepository.findWithRelationsById(existingId.get());
+                if (existing.isPresent()) {
+                    return RequestDto.from(existing.get(), currentUser.role());
+                }
             }
         }
 
@@ -266,15 +391,7 @@ public class RequestService {
                                                 "User not found or inactive"));
 
         String serial = trimToNull(payload.serialNumber());
-        Machine machine;
-        if (serial != null) {
-            machine =
-                    machineRepository
-                            .findByOwnerIdAndSerialNumber(client.getId(), serial)
-                            .orElseGet(() -> createMachine(client, payload, serial));
-        } else {
-            machine = createMachine(client, payload, null);
-        }
+        Machine machine = resolveMachine(client, payload, serial);
 
         RepairRequest request = new RepairRequest();
         request.setClient(client);
@@ -283,7 +400,21 @@ public class RequestService {
         request.setDescription(payload.description().trim());
         request.setStatus(RequestStatus.NEW);
 
-        RepairRequest saved = requestRepository.save(request);
+        RepairRequest saved = requestRepository.saveAndFlush(request);
+
+        Map<String, Object> createdSnapshot = new LinkedHashMap<>();
+        createdSnapshot.put("machine_name", machine.getMachineName());
+        createdSnapshot.put("machine_type", machine.getMachineType());
+        createdSnapshot.put("status", RequestStatus.NEW.getValue());
+        auditService.log(
+                saved,
+                client,
+                "request_created",
+                null,
+                RequestStatus.NEW.getValue(),
+                null,
+                createdSnapshot,
+                null);
 
         String message =
                 client.getFullName() + " created request '" + machine.getMachineName() + "'";
@@ -292,10 +423,12 @@ public class RequestService {
                     manager, NotificationType.REQUEST_CREATED, "New request", message, saved);
         }
 
-        idempotencyService.recordAfterCommit(currentUser.id(), idempotencyKey, saved.getId());
+        if (normalizedKey != null) {
+            idempotencyService.record(currentUser.id(), normalizedKey, payloadHash, saved.getId());
+        }
         webhookService.dispatchAfterCommit("request_created", saved);
 
-        return RequestDto.from(saved);
+        return RequestDto.from(saved, currentUser.role());
     }
 
     /**
@@ -318,18 +451,28 @@ public class RequestService {
         Map<String, Object> oldValues = new LinkedHashMap<>();
         Map<String, Object> newValues = new LinkedHashMap<>();
 
-        if (payload.status() != null && payload.status() != request.getStatus()) {
+        RequestStatus previousStatus = request.getStatus();
+        boolean statusChanged = false;
+        User newlyAssignedTechnician = null;
+
+        if (payload.status() != null && payload.status() != previousStatus) {
             // P3: Enforce state machine even on PATCH
-            statusTransitionPolicy.validate(request.getStatus(), payload.status(), null);
-            oldValues.put("status", request.getStatus().getValue());
+            statusTransitionPolicy.validate(previousStatus, payload.status(), payload.comment());
+            oldValues.put("status", previousStatus.getValue());
             newValues.put("status", payload.status().getValue());
             request.setStatus(payload.status());
+            statusChanged = true;
         }
 
         if (payload.assignedTo() != null) {
             if (currentUser.role() != Role.MANAGER) {
                 throw new ApiException(
                         HttpStatus.FORBIDDEN, "Only managers can assign technicians");
+            }
+            // P4: Cannot assign technician to a completed request
+            if (previousStatus == RequestStatus.DONE || request.getStatus() == RequestStatus.DONE) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST, "Cannot assign technician to a completed request");
             }
             User technician =
                     userRepository
@@ -343,6 +486,9 @@ public class RequestService {
             oldValues.put("assigned_to", previousId != null ? previousId.toString() : null);
             newValues.put("assigned_to", technician.getId().toString());
             request.setAssignedTo(technician);
+            if (!Objects.equals(previousId, technician.getId())) {
+                newlyAssignedTechnician = technician;
+            }
         }
 
         if (payload.internalNotes() != null) {
@@ -354,9 +500,24 @@ public class RequestService {
         RepairRequest saved = requestRepository.save(request);
         if (!newValues.isEmpty()) {
             auditService.log(
-                    saved, actor, "request_updated", null, null, oldValues, newValues, null);
+                    saved,
+                    actor,
+                    "request_updated",
+                    statusChanged ? previousStatus.getValue() : null,
+                    statusChanged ? saved.getStatus().getValue() : null,
+                    oldValues,
+                    newValues,
+                    trimToNull(payload.comment()));
         }
-        return RequestDto.from(saved);
+
+        if (statusChanged) {
+            notifyAndDispatchStatusChanged(saved);
+        }
+        if (newlyAssignedTechnician != null) {
+            notifyAndDispatchTechnicianAssigned(saved, newlyAssignedTechnician);
+        }
+
+        return RequestDto.from(saved, currentUser.role());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -387,29 +548,51 @@ public class RequestService {
 
         String previousAssignee =
                 request.getAssignedTo() != null ? request.getAssignedTo().getId().toString() : null;
+        RequestStatus oldStatus = request.getStatus();
+        RequestStatus nextStatus = oldStatus;
+        if (oldStatus == RequestStatus.NEW) {
+            statusTransitionPolicy.validate(oldStatus, RequestStatus.IN_PROGRESS, null);
+            nextStatus = RequestStatus.IN_PROGRESS;
+            request.setStatus(nextStatus);
+        }
+
         request.setAssignedTo(technician);
-        request.setStatus(RequestStatus.IN_PROGRESS);
 
         RepairRequest saved = requestRepository.save(request);
         User actor = userRepository.getReferenceById(currentUser.id());
 
         Map<String, Object> oldValue = new LinkedHashMap<>();
         oldValue.put("assigned_to", previousAssignee);
+        oldValue.put("status", oldStatus.getValue());
         Map<String, Object> newValue = new LinkedHashMap<>();
         newValue.put("assigned_to", technician.getId().toString());
-        newValue.put("status", RequestStatus.IN_PROGRESS.getValue());
+        newValue.put("status", nextStatus.getValue());
 
-        auditService.log(saved, actor, "assigned", null, null, oldValue, newValue, null);
+        auditService.log(
+                saved,
+                actor,
+                "assigned",
+                oldStatus.getValue(),
+                nextStatus.getValue(),
+                oldValue,
+                newValue,
+                null);
 
-        notificationService.create(
-                technician,
-                NotificationType.TECHNICIAN_ASSIGNED,
-                "You were assigned to a request",
-                "You were assigned to '" + saved.getMachine().getMachineName() + "'",
-                saved);
-        webhookService.dispatchAfterCommit("technician_assigned", saved);
+        notifyAndDispatchTechnicianAssigned(saved, technician);
+        if (oldStatus != nextStatus) {
+            notificationService.create(
+                    saved.getClient(),
+                    NotificationType.STATUS_CHANGED,
+                    "Request status changed",
+                    "Request '"
+                            + saved.getMachine().getMachineName()
+                            + "' moved to '"
+                            + nextStatus.getValue()
+                            + "'",
+                    saved);
+        }
 
-        return RequestDto.from(saved);
+        return RequestDto.from(saved, currentUser.role());
     }
 
     /**
@@ -447,19 +630,9 @@ public class RequestService {
                 null,
                 trimToNull(payload.comment()));
 
-        notificationService.create(
-                saved.getClient(),
-                NotificationType.STATUS_CHANGED,
-                "Request status changed",
-                "Request '"
-                        + saved.getMachine().getMachineName()
-                        + "' moved to '"
-                        + nextStatus.getValue()
-                        + "'",
-                saved);
-        webhookService.dispatchAfterCommit("status_changed", saved);
+        notifyAndDispatchStatusChanged(saved);
 
-        return RequestDto.from(saved);
+        return RequestDto.from(saved, currentUser.role());
     }
 
     /**
@@ -467,7 +640,8 @@ public class RequestService {
      *
      * @param id идентификатор заявки
      * @param payload полный набор заменяемых полей
-     * @param currentUser текущий пользователь (клиентам изменение запрещено)
+     * @param currentUser текущий пользователь (клиентам изменение запрещено; техник не может менять
+     *     клиентские поля contact_person и description)
      * @return обновлённая заявка
      */
     @Transactional(rollbackFor = Exception.class)
@@ -477,14 +651,24 @@ public class RequestService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Clients cannot update requests");
         }
 
+        String nextContactPerson = payload.contactPerson().trim();
+        String nextDescription = payload.description().trim();
+        if (currentUser.role() == Role.TECHNICIAN
+                && (!Objects.equals(nextContactPerson, request.getContactPerson())
+                        || !Objects.equals(nextDescription, request.getDescription()))) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "Technicians cannot modify contact person or description");
+        }
+
         User actor = userRepository.getReferenceById(currentUser.id());
         Map<String, Object> oldValues = new LinkedHashMap<>();
         oldValues.put("contact_person", request.getContactPerson());
         oldValues.put("description", request.getDescription());
         oldValues.put("internal_notes", request.getInternalNotes());
 
-        request.setContactPerson(payload.contactPerson().trim());
-        request.setDescription(payload.description().trim());
+        request.setContactPerson(nextContactPerson);
+        request.setDescription(nextDescription);
         request.setInternalNotes(trimToNull(payload.internalNotes()));
 
         RepairRequest saved = requestRepository.save(request);
@@ -494,11 +678,12 @@ public class RequestService {
         newValues.put("internal_notes", saved.getInternalNotes());
         auditService.log(saved, actor, "request_replaced", null, null, oldValues, newValues, null);
 
-        return RequestDto.from(saved);
+        return RequestDto.from(saved, currentUser.role());
     }
 
     /**
-     * Удаляет заявку на ремонт (доступно только менеджеру, подчинённые записи удаляются каскадно).
+     * Удаляет заявку на ремонт (доступно только менеджеру, подчинённые записи удаляются каскадно,
+     * физические файлы вложений удаляются после фиксации транзакции).
      *
      * @param id идентификатор заявки
      * @param currentUser текущий пользователь (только {@code MANAGER})
@@ -513,7 +698,56 @@ public class RequestService {
                         .findById(id)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+        attachmentService.deleteFilesForRequest(id);
         requestRepository.delete(request);
+    }
+
+    private void notifyAndDispatchStatusChanged(RepairRequest saved) {
+        notificationService.create(
+                saved.getClient(),
+                NotificationType.STATUS_CHANGED,
+                "Request status changed",
+                "Request '"
+                        + saved.getMachine().getMachineName()
+                        + "' moved to '"
+                        + saved.getStatus().getValue()
+                        + "'",
+                saved);
+        webhookService.dispatchAfterCommit("status_changed", saved);
+    }
+
+    private void notifyAndDispatchTechnicianAssigned(RepairRequest saved, User technician) {
+        notificationService.create(
+                technician,
+                NotificationType.TECHNICIAN_ASSIGNED,
+                "You were assigned to a request",
+                "You were assigned to '" + saved.getMachine().getMachineName() + "'",
+                saved);
+        webhookService.dispatchAfterCommit("technician_assigned", saved);
+    }
+
+    private Optional<RequestDto> findIdempotentReplay(
+            UserPrincipal currentUser, String normalizedKey, String payloadHash) {
+        return executeInTransaction(
+                () -> {
+                    Optional<UUID> existingId =
+                            idempotencyService.find(currentUser.id(), normalizedKey, payloadHash);
+                    if (existingId.isEmpty()) {
+                        return Optional.empty();
+                    }
+                    return requestRepository
+                            .findWithRelationsById(existingId.get())
+                            .map(existing -> RequestDto.from(existing, currentUser.role()));
+                });
+    }
+
+    private String computeCreatePayloadHash(CreateRequestPayload payload) {
+        return idempotencyService.hashPayload(
+                payload.machineName().trim(),
+                payload.machineType().trim(),
+                trimToNull(payload.serialNumber()),
+                payload.description().trim(),
+                payload.contactPerson().trim());
     }
 
     private RepairRequest loadAuthorizedRequest(UUID id, UserPrincipal currentUser) {
@@ -526,6 +760,41 @@ public class RequestService {
         return request;
     }
 
+    private Machine resolveMachine(User client, CreateRequestPayload payload, String serial) {
+        if (serial == null) {
+            return createMachine(client, payload, null);
+        }
+        Optional<Machine> existing =
+                machineRepository.findByOwnerIdAndSerialNumber(client.getId(), serial);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        try {
+            Machine created =
+                    executeInNewTransaction(
+                            () -> {
+                                User ownerRef =
+                                        requiresNewTx != null
+                                                ? userRepository.getReferenceById(client.getId())
+                                                : client;
+                                Machine machine = new Machine();
+                                machine.setOwner(ownerRef);
+                                machine.setMachineName(payload.machineName().trim());
+                                machine.setMachineType(payload.machineType().trim());
+                                machine.setSerialNumber(serial);
+                                return machineRepository.saveAndFlush(machine);
+                            });
+            if (requiresNewTx != null && created != null && created.getId() != null) {
+                return machineRepository.findById(created.getId()).orElse(created);
+            }
+            return created;
+        } catch (DataIntegrityViolationException ex) {
+            return machineRepository
+                    .findByOwnerIdAndSerialNumber(client.getId(), serial)
+                    .orElseThrow(() -> ex);
+        }
+    }
+
     private Machine createMachine(User owner, CreateRequestPayload payload, String serial) {
         Machine machine = new Machine();
         machine.setOwner(owner);
@@ -533,6 +802,20 @@ public class RequestService {
         machine.setMachineType(payload.machineType().trim());
         machine.setSerialNumber(serial);
         return machineRepository.save(machine);
+    }
+
+    private <T> T executeInTransaction(Supplier<T> action) {
+        if (requiredTx == null) {
+            return action.get();
+        }
+        return requiredTx.execute(status -> action.get());
+    }
+
+    private <T> T executeInNewTransaction(Supplier<T> action) {
+        if (requiresNewTx == null) {
+            return action.get();
+        }
+        return requiresNewTx.execute(status -> action.get());
     }
 
     private String trimToNull(String value) {

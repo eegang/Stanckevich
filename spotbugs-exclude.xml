@@ -1,8 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <FindBugsFilter>
-    <!-- JPA entities and Spring DI components hold references to managed beans/entities by design -->
+    <!-- JPA entities hold references to associated managed entities by design -->
     <Match>
-        <Package name="~ru\.sfu\.stankevich\.(domain|service|web|config|security).*"/>
+        <Class name="~ru\.sfu\.stankevich\.domain\.(Attachment|AuditLog|Comment|Machine|Notification|RepairRequest)"/>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    </Match>
+
+    <!-- Spring Boot @ConfigurationProperties nested property holders -->
+    <Match>
+        <Class name="~ru\.sfu\.stankevich\.config\.AppProperties(\$.*)?"/>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    </Match>
+
+    <!-- Spring constructor-injected singleton beans (ObjectMapper, JdbcTemplate, services, properties) -->
+    <Match>
+        <Class name="~ru\.sfu\.stankevich\.(config\.SecurityConfig|service\.(AuditService|RequestService|WebhookService)|web\.(AttachmentController|HealthController|RequestController))"/>
+        <Method name="&lt;init&gt;"/>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+
+    <!-- JSON response DTO record wrapping paginated page data -->
+    <Match>
+        <Class name="ru.sfu.stankevich.web.dto.PageResponse"/>
         <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
     </Match>
 </FindBugsFilter>

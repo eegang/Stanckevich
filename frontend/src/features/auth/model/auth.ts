@@ -22,7 +22,7 @@ export const useAuth = create<AuthState>()(
       setUser: (user) => set({ user }),
     }),
     {
-      name: "repairflow-auth",
+      name: "stankevich-auth",
     }
   )
 );

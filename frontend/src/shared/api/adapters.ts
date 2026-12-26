@@ -10,6 +10,7 @@ import type {
   RepairRequest,
   RequestDetail,
   StatusStats,
+  TechnicianWorkload,
   User,
 } from "../types";
 
@@ -75,8 +76,11 @@ export class AuthApiAdapter {
 export class RequestsApiAdapter {
   constructor(private readonly http: HttpClientAdapter) {}
 
-  getAll(params: Record<string, unknown> = {}): Promise<PaginatedResponse<RepairRequest>> {
-    return this.http.get<PaginatedResponse<RepairRequest>>("/requests", { params });
+  getAll(
+    params: Record<string, unknown> = {},
+    signal?: AbortSignal
+  ): Promise<PaginatedResponse<RepairRequest>> {
+    return this.http.get<PaginatedResponse<RepairRequest>>("/requests", { params, signal });
   }
 
   getById(id: string): Promise<RequestDetail> {
@@ -93,6 +97,10 @@ export class RequestsApiAdapter {
 
   getReport(params: { from?: string; to?: string } = {}): Promise<PeriodReport> {
     return this.http.get<PeriodReport>("/requests/report", { params });
+  }
+
+  getWorkload(): Promise<TechnicianWorkload[]> {
+    return this.http.get<TechnicianWorkload[]>("/requests/workload");
   }
 
   update(id: string, data: Partial<RepairRequest>): Promise<RepairRequest> {
@@ -141,6 +149,10 @@ export class FilesApiAdapter {
 
   getAll(requestId: string): Promise<Attachment[]> {
     return this.http.get<Attachment[]>(`/requests/${requestId}/attachments`);
+  }
+
+  download(url: string, signal?: AbortSignal): Promise<Blob> {
+    return this.http.get<Blob>(url, { responseType: "blob", signal });
   }
 }
 

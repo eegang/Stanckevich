@@ -13,7 +13,6 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.sfu.stankevich.domain.RepairRequest;
-import ru.sfu.stankevich.domain.enums.RequestStatus;
 
 public interface RepairRequestRepository
         extends JpaRepository<RepairRequest, UUID>, JpaSpecificationExecutor<RepairRequest> {
@@ -53,9 +52,12 @@ public interface RepairRequestRepository
             @Param("clientId") UUID clientId,
             @Param("assignedTo") UUID assignedTo);
 
-    interface StatusCountProjection {
-        RequestStatus getStatus();
-
-        long getTotal();
-    }
+    @Query(
+            """
+            SELECT r.assignedTo.id, r.status, COUNT(r.id)
+            FROM RepairRequest r
+            WHERE r.assignedTo IS NOT NULL
+            GROUP BY r.assignedTo.id, r.status
+            """)
+    List<Object[]> countGroupedByTechnicianAndStatus();
 }

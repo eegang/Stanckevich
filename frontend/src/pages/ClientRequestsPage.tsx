@@ -10,7 +10,7 @@ import { SearchInput } from "../shared/ui/SearchInput";
 import { Select } from "../shared/ui/Select";
 import { TableSkeleton } from "../shared/ui/Skeleton";
 import { StatusBadge } from "../shared/ui/StatusBadge";
-import { formatDate } from "../shared/lib/utils";
+import { extractApiError, formatDate } from "../shared/lib/utils";
 import { requestsApi } from "../services/api";
 import { useAuth } from "../features/auth/model/auth";
 import type { RepairRequest, Status } from "../shared/types";
@@ -20,34 +20,49 @@ export default function ClientRequestsPage() {
   const [requests, setRequests] = useState<RepairRequest[]>([]);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<Status | "">("");
 
-  const load = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
-    try {
-      const response = await requestsApi.getAll({
-        client_id: user.id,
-        page,
-        limit: 10,
-        status: statusFilter || undefined,
-        search: search || undefined,
-        sort: "created_at",
-        order: "desc",
-      });
-      setRequests(response.data);
-      setTotalPages(response.meta.pages || response.meta.totalPages || 1);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
-    }
-  }, [page, search, statusFilter, user]);
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!user) return;
+      setLoading(true);
+      setLoadError("");
+      try {
+        const response = await requestsApi.getAll(
+          {
+            client_id: user.id,
+            page,
+            limit: 10,
+            status: statusFilter || undefined,
+            search: search || undefined,
+            sort: "created_at",
+            order: "desc",
+          },
+          signal
+        );
+        if (signal?.aborted) return;
+        setRequests(response.data);
+        setTotalPages(response.meta.pages || response.meta.totalPages || 1);
+      } catch (error) {
+        if (signal?.aborted) return;
+        console.error(error);
+        setLoadError(extractApiError(error, "Не удалось загрузить список заявок"));
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [page, search, statusFilter, user]
+  );
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   return (
@@ -105,6 +120,18 @@ export default function ClientRequestsPage() {
           {loading ? (
             <CardContent className="pt-5">
               <TableSkeleton rows={5} />
+            </CardContent>
+          ) : loadError ? (
+            <CardContent className="pt-5">
+              <div
+                role="alert"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                <span>{loadError}</span>
+                <Button size="sm" variant="secondary" onClick={() => void load()}>
+                  Повторить
+                </Button>
+              </div>
             </CardContent>
           ) : requests.length === 0 ? (
             <CardContent className="pt-5">

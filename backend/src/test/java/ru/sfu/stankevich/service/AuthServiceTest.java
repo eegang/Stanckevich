@@ -94,7 +94,7 @@ class AuthServiceTest {
                 .satisfies(
                         ex -> {
                             ApiException apiEx = (ApiException) ex;
-                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.CONFLICT);
                             assertThat(apiEx.getDetail()).isEqualTo("Email already registered");
                         });
     }

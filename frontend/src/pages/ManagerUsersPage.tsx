@@ -1,23 +1,35 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Building, Calendar, Mail } from "lucide-react";
 import { AppLayout } from "../widgets/layout/AppLayout";
+import { Button } from "../shared/ui/Button";
 import { Card, CardContent } from "../shared/ui/Card";
 import { TableSkeleton } from "../shared/ui/Skeleton";
-import { formatDate } from "../shared/lib/utils";
+import { extractApiError, formatDate } from "../shared/lib/utils";
 import { usersApi } from "../services/api";
 import type { User } from "../shared/types";
 
 export default function ManagerUsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const data = await usersApi.getAll();
+      setUsers(data);
+    } catch (error) {
+      console.error(error);
+      setLoadError(extractApiError(error, "Не удалось загрузить список пользователей"));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    usersApi
-      .getAll()
-      .then(setUsers)
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, []);
+    void load();
+  }, [load]);
 
   const roleColors: Record<string, { bg: string; text: string; label: string }> = {
     client: { bg: "#dbeafe", text: "#2563eb", label: "Клиент" },
@@ -37,6 +49,18 @@ export default function ManagerUsersPage() {
           {loading ? (
             <CardContent className="pt-5">
               <TableSkeleton rows={5} />
+            </CardContent>
+          ) : loadError ? (
+            <CardContent className="pt-5">
+              <div
+                role="alert"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                <span>{loadError}</span>
+                <Button size="sm" variant="secondary" onClick={() => void load()}>
+                  Повторить
+                </Button>
+              </div>
             </CardContent>
           ) : (
             <div className="overflow-x-auto">

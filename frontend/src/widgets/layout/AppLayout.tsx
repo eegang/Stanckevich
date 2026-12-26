@@ -72,7 +72,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       >
         <div className="h-16 flex items-center px-6 border-b border-neutral-200">
           <Wrench className="h-5 w-5 mr-2.5 text-neutral-900" />
-          <span className="text-base font-bold tracking-tight">RepairFlow</span>
+          <span className="text-base font-bold tracking-tight">Stankevich</span>
         </div>
 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">

@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.format.FormatterRegistry;
-import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import ru.sfu.stankevich.domain.enums.RequestStatus;
 
@@ -34,14 +33,5 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addFormatters(FormatterRegistry registry) {
         registry.addConverter(String.class, RequestStatus.class, RequestStatus::fromValue);
-    }
-
-    @Override
-    public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        String location = uploadPath.toUri().toString();
-        if (!location.endsWith("/")) {
-            location = location + "/";
-        }
-        registry.addResourceHandler("/uploads/**").addResourceLocations(location);
     }
 }

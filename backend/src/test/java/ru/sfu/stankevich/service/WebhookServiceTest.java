@@ -1,10 +1,23 @@
 package ru.sfu.stankevich.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import ru.sfu.stankevich.config.AppProperties;
 import ru.sfu.stankevich.domain.Machine;
@@ -18,26 +31,101 @@ class WebhookServiceTest {
     void buildsPayloadWithRequestMetadataAndSkipsBlankUrl() {
         AppProperties props = new AppProperties();
         WebhookService service = new WebhookService(props, new ObjectMapper());
+        try {
+            User client = new User();
+            client.setId(UUID.randomUUID());
+            Machine machine = new Machine();
+            machine.setMachineName("ЧПУ Haas");
+            RepairRequest req = new RepairRequest();
+            req.setId(UUID.randomUUID());
+            req.setClient(client);
+            req.setMachine(machine);
+            req.setStatus(RequestStatus.NEW);
 
-        User client = new User();
-        client.setId(UUID.randomUUID());
-        Machine machine = new Machine();
-        machine.setMachineName("ЧПУ Haas");
-        RepairRequest req = new RepairRequest();
-        req.setId(UUID.randomUUID());
-        req.setClient(client);
-        req.setMachine(machine);
-        req.setStatus(RequestStatus.NEW);
+            // Should safely no-op when webhook URL is blank
+            service.dispatchAfterCommit("request_created", req);
 
-        // Should safely no-op when webhook URL is blank
-        service.dispatchAfterCommit("request_created", req);
+            Map<String, Object> payload = service.buildPayload("request_created", req);
+            assertThat(payload)
+                    .containsEntry("event", "request_created")
+                    .containsEntry("request_id", req.getId())
+                    .containsEntry("machine_name", "ЧПУ Haas")
+                    .containsEntry("status", "new")
+                    .containsEntry("client_id", client.getId());
+            assertThat(WebhookService.resolveTimeoutMs(props)).isEqualTo(3000L);
+        } finally {
+            service.shutdown();
+        }
+    }
 
-        Map<String, Object> payload = service.buildPayload("request_created", req);
-        assertThat(payload)
-                .containsEntry("event", "request_created")
-                .containsEntry("request_id", req.getId())
-                .containsEntry("machine_name", "ЧПУ Haas")
-                .containsEntry("status", "new")
-                .containsEntry("client_id", client.getId());
+    @Test
+    @SuppressWarnings("unchecked")
+    void retriesOn5xxAndSucceedsAsync() throws Exception {
+        AppProperties props = new AppProperties();
+        props.getWebhook().setUrl("https://hooks.example.test/stankevich");
+        props.getWebhook().setTimeoutMs(1500L);
+
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> err503 = mock(HttpResponse.class);
+        when(err503.statusCode()).thenReturn(503);
+        HttpResponse<String> ok200 = mock(HttpResponse.class);
+        when(ok200.statusCode()).thenReturn(200);
+
+        when(httpClient.sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(CompletableFuture.completedFuture(err503))
+                .thenReturn(CompletableFuture.completedFuture(ok200));
+
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+        WebhookService service =
+                new WebhookService(props, new ObjectMapper(), httpClient, executor, 3, 10L);
+        try {
+            service.sendPayloadAsync(
+                            "https://hooks.example.test/stankevich", Map.of("event", "test"))
+                    .get(5, TimeUnit.SECONDS);
+
+            verify(httpClient, times(2)).sendAsync(any(), any());
+        } finally {
+            service.shutdown();
+        }
+        assertThat(executor.isShutdown()).isTrue();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void retriesOnIoErrorUpToMaxAttemptsAndDoesNotRetry4xx() throws Exception {
+        AppProperties props = new AppProperties();
+        HttpClient httpClient = mock(HttpClient.class);
+
+        when(httpClient.sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(CompletableFuture.failedFuture(new IOException("connection refused")));
+
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+        WebhookService service =
+                new WebhookService(props, new ObjectMapper(), httpClient, executor, 2, 10L);
+        try {
+            service.sendPayloadAsync(
+                            "https://hooks.example.test/fail", Map.of("event", "status_changed"))
+                    .get(5, TimeUnit.SECONDS);
+            verify(httpClient, times(2)).sendAsync(any(), any());
+        } finally {
+            service.shutdown();
+        }
+
+        HttpClient client400 = mock(HttpClient.class);
+        HttpResponse<String> badReq = mock(HttpResponse.class);
+        when(badReq.statusCode()).thenReturn(400);
+        when(client400.sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(CompletableFuture.completedFuture(badReq));
+
+        ScheduledExecutorService executor2 = Executors.newSingleThreadScheduledExecutor();
+        WebhookService service2 =
+                new WebhookService(props, new ObjectMapper(), client400, executor2, 3, 10L);
+        try {
+            service2.sendPayloadAsync("https://hooks.example.test/bad", Map.of("event", "x"))
+                    .get(5, TimeUnit.SECONDS);
+            verify(client400, times(1)).sendAsync(any(), any());
+        } finally {
+            service2.shutdown();
+        }
     }
 }

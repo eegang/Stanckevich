@@ -43,6 +43,16 @@ describe("API Adapters", () => {
     });
     expect(http.post).toHaveBeenCalledWith("/auth/login", { email: "a@b.c", password: "123" });
 
+    http.post.mockResolvedValueOnce({ token: "jwt2" });
+    await expect(
+      auth.register({ email: "b@b.c", password: "123", full_name: "Test" })
+    ).resolves.toEqual({ token: "jwt2" });
+    expect(http.post).toHaveBeenCalledWith("/auth/register", {
+      email: "b@b.c",
+      password: "123",
+      full_name: "Test",
+    });
+
     await expect(auth.getMe()).rejects.toThrow("401");
   });
 
@@ -52,10 +62,23 @@ describe("API Adapters", () => {
     http.post.mockResolvedValue({});
     http.patch.mockResolvedValue({});
 
+    const controller = new AbortController();
     const requests = new RequestsApiAdapter(http);
-    await requests.getAll({ page: 1 });
+    await requests.getAll({ page: 1 }, controller.signal);
+    expect(http.get).toHaveBeenCalledWith("/requests", {
+      params: { page: 1 },
+      signal: controller.signal,
+    });
     await requests.getById("r1");
-    await requests.create({ description: "test" });
+    await requests.create({ description: "test" }, "idem-key-1");
+    expect(http.post).toHaveBeenCalledWith(
+      "/requests",
+      { description: "test" },
+      { headers: { "Idempotency-Key": "idem-key-1" } }
+    );
+    await requests.getReport({ from: "2026-01-01", to: "2026-01-31" });
+    await requests.getWorkload();
+    expect(http.get).toHaveBeenCalledWith("/requests/workload");
     await requests.update("r1", { internal_notes: "note" });
     await requests.updateStatus("r1", { status: "paused", comment: "wait" });
     await requests.assign("r1", "t1");
@@ -76,6 +99,11 @@ describe("API Adapters", () => {
     const file = new File(["img"], "photo.png", { type: "image/png" });
     await files.upload("r1", file);
     await files.getAll("r1");
+    await files.download("/requests/r1/attachments/a1/download", controller.signal);
+    expect(http.get).toHaveBeenCalledWith("/requests/r1/attachments/a1/download", {
+      responseType: "blob",
+      signal: controller.signal,
+    });
     expect(http.post).toHaveBeenCalledWith(
       "/requests/r1/upload",
       expect.any(FormData),

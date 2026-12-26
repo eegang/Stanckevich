@@ -14,26 +14,26 @@ repos:
     hooks:
       - id: prettier-check
         name: Prettier (Frontend formatting check)
-        entry: env PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin npx prettier --check
+        entry: npx prettier --check
         language: system
         files: ^frontend/src/.*\.(ts|tsx|css)$
 
       - id: eslint
         name: ESLint (Frontend static lint)
-        entry: env PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin npx eslint --max-warnings=0
+        entry: npx eslint --max-warnings=0
         language: system
         files: ^frontend/src/.*\.(ts|tsx)$
 
       - id: java-spotless-check
         name: Spotless (Backend Java formatting check)
-        entry: bash -c 'export JAVA_HOME="/Users/sasha/.local/opt/temurin-21/jdk-21.0.6+7/Contents/Home" && export PATH="$JAVA_HOME/bin:$PATH" && ./backend/mvnw -q -f backend/pom.xml spotless:check'
+        entry: ./backend/mvnw -q -f backend/pom.xml spotless:check
         language: system
         pass_filenames: false
         files: ^backend/src/.*\.java$
 
       - id: java-checkstyle
         name: Checkstyle (Backend Java linter)
-        entry: bash -c 'export JAVA_HOME="/Users/sasha/.local/opt/temurin-21/jdk-21.0.6+7/Contents/Home" && export PATH="$JAVA_HOME/bin:$PATH" && ./backend/mvnw -q -f backend/pom.xml checkstyle:check'
+        entry: ./backend/mvnw -q -f backend/pom.xml checkstyle:check
         language: system
         pass_filenames: false
         files: ^backend/src/.*\.java$

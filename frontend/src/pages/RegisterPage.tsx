@@ -77,7 +77,7 @@ export default function RegisterPage() {
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-neutral-900 text-white mb-4">
             <Wrench className="h-6 w-6" />
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-neutral-900">RepairFlow</h1>
+          <h1 className="text-xl font-bold tracking-tight text-neutral-900">Stankevich</h1>
           <p className="text-sm text-neutral-500 mt-1">Регистрация предприятия</p>
         </div>
 

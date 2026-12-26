@@ -34,7 +34,7 @@ function PrivateRoute({ children, allowedRole }: { children: ReactElement; allow
 }
 
 function SessionBootstrap() {
-  const { isAuthenticated, token, user, setUser, logout } = useAuth();
+  const { isAuthenticated, token, setUser, logout } = useAuth();
 
   useEffect(() => {
     if (!isAuthenticated || !token) {
@@ -46,13 +46,18 @@ function SessionBootstrap() {
     authApi
       .getMe()
       .then((me) => {
-        if (!cancelled && JSON.stringify(me) !== JSON.stringify(user)) {
+        const currentUser = useAuth.getState().user;
+        if (!cancelled && JSON.stringify(me) !== JSON.stringify(currentUser)) {
           setUser(me);
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.error(error);
-        if (!cancelled) {
+        const status =
+          typeof error === "object" && error !== null && "response" in error
+            ? (error as { response?: { status?: number } }).response?.status
+            : undefined;
+        if (!cancelled && (status === 401 || status === 403)) {
           logout();
         }
       });
@@ -60,7 +65,7 @@ function SessionBootstrap() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, logout, setUser, token, user]);
+  }, [isAuthenticated, logout, setUser, token]);
 
   return null;
 }

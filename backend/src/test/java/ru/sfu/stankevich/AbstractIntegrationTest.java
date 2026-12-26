@@ -1,6 +1,7 @@
 package ru.sfu.stankevich;
 
 import java.nio.file.Path;
+import java.util.Locale;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,6 +15,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
 @SpringBootTest
 @AutoConfigureMockMvc
 public abstract class AbstractIntegrationTest {
+
+    private static final String TEST_JWT_KEY =
+            "stankevich-it-hs256-key-9f4c2a8b7e1d6035a2b4c6d8e0f12345";
 
     @TempDir static Path tempUploadDir;
 
@@ -34,10 +38,11 @@ public abstract class AbstractIntegrationTest {
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
         if (EXTERNAL_DB_URL != null && !EXTERNAL_DB_URL.isBlank()) {
+            assertSafeTestDatabaseUrl(EXTERNAL_DB_URL);
             registry.add("spring.datasource.url", () -> EXTERNAL_DB_URL);
             registry.add(
                     "spring.datasource.username",
-                    () -> System.getProperty("test.db.user", "sasha"));
+                    () -> System.getProperty("test.db.user", "stankevich"));
             registry.add(
                     "spring.datasource.password", () -> System.getProperty("test.db.password", ""));
             registry.add("spring.flyway.clean-disabled", () -> "false");
@@ -46,14 +51,28 @@ public abstract class AbstractIntegrationTest {
             registry.add("spring.datasource.username", postgres::getUsername);
             registry.add("spring.datasource.password", postgres::getPassword);
         }
+        registry.add("spring.flyway.locations", () -> "classpath:db/migration,classpath:db/seed");
+        registry.add("app.jwt.secret", () -> TEST_JWT_KEY);
         registry.add("app.storage.upload-dir", () -> tempUploadDir.toAbsolutePath().toString());
     }
 
     @BeforeAll
     static void resetDatabase(@Autowired Flyway flyway) {
         if (EXTERNAL_DB_URL != null && !EXTERNAL_DB_URL.isBlank()) {
+            assertSafeTestDatabaseUrl(EXTERNAL_DB_URL);
             flyway.clean();
             flyway.migrate();
+        }
+    }
+
+    private static void assertSafeTestDatabaseUrl(String jdbcUrl) {
+        int lastSlash = jdbcUrl.lastIndexOf('/');
+        String dbPart = lastSlash >= 0 ? jdbcUrl.substring(lastSlash + 1) : jdbcUrl;
+        int queryIdx = dbPart.indexOf('?');
+        String dbName = queryIdx >= 0 ? dbPart.substring(0, queryIdx) : dbPart;
+        if (!dbName.toLowerCase(Locale.ROOT).contains("test")) {
+            throw new IllegalStateException(
+                    "Refusing to run flyway.clean() against non-test database: " + dbName);
         }
     }
 }

@@ -3,7 +3,9 @@ package ru.sfu.stankevich.web;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -55,9 +57,19 @@ public class RequestController {
             @RequestParam(defaultValue = "desc") String order,
             @RequestParam(name = "client_id", required = false) UUID clientId,
             @RequestParam(name = "assigned_to", required = false) UUID assignedTo,
+            @RequestParam(required = false) Boolean unassigned,
             @AuthenticationPrincipal UserPrincipal currentUser) {
         return requestService.list(
-                page, limit, status, search, sort, order, clientId, assignedTo, currentUser);
+                page,
+                limit,
+                status,
+                search,
+                sort,
+                order,
+                clientId,
+                assignedTo,
+                unassigned,
+                currentUser);
     }
 
     @GetMapping("/stats")
@@ -66,6 +78,12 @@ public class RequestController {
             @RequestParam(name = "filter_type", required = false) String filterType,
             @AuthenticationPrincipal UserPrincipal currentUser) {
         return requestService.getStats(filterId, filterType, currentUser);
+    }
+
+    @GetMapping("/workload")
+    public List<PeriodReportDto.TechnicianWorkloadDto> workload(
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+        return requestService.getTechnicianWorkload(currentUser);
     }
 
     @GetMapping("/report")
@@ -86,7 +104,9 @@ public class RequestController {
     @ResponseStatus(HttpStatus.CREATED)
     public RequestDto create(
             @Valid @RequestBody CreateRequestPayload payload,
-            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestHeader(value = "Idempotency-Key", required = false)
+                    @Size(max = 128, message = "Idempotency-Key must be at most 128 characters")
+                    String idempotencyKey,
             @AuthenticationPrincipal UserPrincipal currentUser) {
         return requestService.create(payload, idempotencyKey, currentUser);
     }

@@ -4,7 +4,7 @@ import { Wrench } from "lucide-react";
 import { useAuth } from "../features/auth/model/auth";
 import { authApi } from "../services/api";
 import { ROLE_ROUTE } from "../shared/lib/constants";
-import { extractApiError } from "../shared/lib/utils";
+import { extractApiError, getSafeCallbackUrl } from "../shared/lib/utils";
 import { Button } from "../shared/ui/Button";
 import { Input } from "../shared/ui/Input";
 import type { Role } from "../shared/types";
@@ -41,7 +41,7 @@ function LoginForm() {
 
       const params = new URLSearchParams(location.search);
       const callbackUrl = params.get("callbackUrl");
-      navigate(callbackUrl || ROLE_ROUTE[response.user.role as Role]);
+      navigate(getSafeCallbackUrl(callbackUrl, ROLE_ROUTE[response.user.role as Role]));
     } catch (error: unknown) {
       setFormError(extractApiError(error, "Проверьте данные"));
     } finally {
@@ -56,7 +56,7 @@ function LoginForm() {
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-neutral-900 text-white mb-4">
             <Wrench className="h-6 w-6" />
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-neutral-900">RepairFlow</h1>
+          <h1 className="text-xl font-bold tracking-tight text-neutral-900">Stankevich</h1>
           <p className="text-sm text-neutral-500 mt-1">Система управления ремонтом</p>
         </div>
 

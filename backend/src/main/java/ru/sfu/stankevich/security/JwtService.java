@@ -8,20 +8,49 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import javax.crypto.SecretKey;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 import ru.sfu.stankevich.config.AppProperties;
 
 @Service
 public final class JwtService {
 
+    private static final int MIN_SECRET_BYTES = 32;
+
+    private static final Set<String> KNOWN_INSECURE_SECRETS =
+            Set.of(
+                    "stankevich-dev-secret-key-at-least-32-bytes-long-change-in-prod",
+                    "stankevich-dev-only-secret-key-at-least-32-bytes-long",
+                    "change_me_min_32_characters_jwt_signing_secret");
+
+    private static final List<String> INSECURE_PLACEHOLDER_MARKERS =
+            List.of(
+                    "change_me",
+                    "change-me",
+                    "changeme",
+                    "change-in-prod",
+                    "dev-secret",
+                    "dev-only");
+
     private final SecretKey signingKey;
     private final long expirationMinutes;
 
     public JwtService(AppProperties properties) {
+        this(properties, null);
+    }
+
+    @Autowired
+    public JwtService(AppProperties properties, Environment environment) {
         String secret = properties.getJwt().getSecret();
+        validateSecret(secret, environment);
         this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expirationMinutes = properties.getJwt().getExpirationMinutes();
     }
@@ -53,5 +82,40 @@ public final class JwtService {
         } catch (JwtException | IllegalArgumentException ex) {
             return Optional.empty();
         }
+    }
+
+    private static void validateSecret(String secret, Environment environment) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException(
+                    "JWT secret must be configured via JWT_SECRET (app.jwt.secret)");
+        }
+        String trimmed = secret.trim();
+        if (trimmed.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "JWT secret must be at least " + MIN_SECRET_BYTES + " bytes long");
+        }
+        boolean isDevProfile =
+                environment != null && environment.acceptsProfiles(Profiles.of("dev"));
+        boolean isProdProfile =
+                environment != null && environment.acceptsProfiles(Profiles.of("prod"));
+        boolean allowDevSecret = isDevProfile && !isProdProfile;
+
+        if (!allowDevSecret && isInsecurePlaceholderSecret(trimmed)) {
+            throw new IllegalStateException(
+                    "Default or placeholder JWT secret is not allowed outside dev profile");
+        }
+    }
+
+    private static boolean isInsecurePlaceholderSecret(String secret) {
+        if (KNOWN_INSECURE_SECRETS.contains(secret)) {
+            return true;
+        }
+        String lower = secret.toLowerCase(Locale.ROOT);
+        for (String marker : INSECURE_PLACEHOLDER_MARKERS) {
+            if (lower.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

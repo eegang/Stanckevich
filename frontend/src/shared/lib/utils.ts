@@ -25,7 +25,7 @@ export function formatDateTime(date: string | Date): string {
 
 const RFC9457_TRANSLATIONS: Array<[RegExp, string]> = [
   [/^Invalid credentials$/i, "Неверный email или пароль"],
-  [/^Email already exists$/i, "Пользователь с таким email уже зарегистрирован"],
+  [/^Email already (exists|registered)$/i, "Пользователь с таким email уже зарегистрирован"],
   [/^Invalid token$/i, "Сессия истекла. Выполните вход повторно"],
   [/^Access denied$/i, "Недостаточно прав для выполнения действия"],
   [/^Only managers can/i, "Действие доступно только менеджеру"],
@@ -42,6 +42,46 @@ const RFC9457_TRANSLATIONS: Array<[RegExp, string]> = [
   ],
   [/^File size exceeds/i, "Размер файла превышает допустимый лимит (10 МБ)"],
 ];
+
+export function getSafeCallbackUrl(
+  callbackUrl: string | null | undefined,
+  fallback: string
+): string {
+  if (!callbackUrl) return fallback;
+  const trimmed = callbackUrl.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+const CSV_FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+
+export function escapeCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? "" : String(value);
+  const safe = CSV_FORMULA_PREFIX_RE.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export type PaginationItem = number | "ellipsis";
+
+export function getPaginationItems(page: number, totalPages: number): PaginationItem[] {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  const current = Math.max(1, Math.min(page, totalPages));
+
+  if (current <= 3) {
+    return [1, 2, 3, 4, "ellipsis", totalPages];
+  }
+
+  if (current >= totalPages - 2) {
+    return [1, "ellipsis", totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+  }
+
+  return [1, "ellipsis", current - 1, current, current + 1, "ellipsis", totalPages];
+}
 
 export type ApiErrorKind = "client" | "server" | "network";
 

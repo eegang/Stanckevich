@@ -1,5 +1,5 @@
 -- V003__seed_data.sql
--- Идемпотентное наполнение тестовыми данными (пароль всех демо-учёток: password123, BCrypt cost 10)
+-- Идемпотентное наполнение тестовыми данными (ТОЛЬКО для dev/test профилей; пароль всех демо-учёток: password123, BCrypt cost 10)
 
 INSERT INTO users (id, email, password_hash, full_name, company_name, phone, role, is_active)
 VALUES
@@ -129,18 +129,6 @@ VALUES
         '44444444-4444-4444-4444-444444444444',
         'Внутренняя заметка: согласовать замену манжеты со складом.',
         TRUE
-    )
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO attachments (id, request_id, file_name, file_type, file_size, url)
-VALUES
-    (
-        'dddd1111-1111-1111-1111-111111111111',
-        'bbbb1111-1111-1111-1111-111111111111',
-        'spindle_defect.png',
-        'image/png',
-        245760,
-        '/uploads/demo-spindle-defect.png'
     )
 ON CONFLICT (id) DO NOTHING;
 

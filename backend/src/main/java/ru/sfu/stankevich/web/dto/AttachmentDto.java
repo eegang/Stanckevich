@@ -13,13 +13,19 @@ public record AttachmentDto(
         String url,
         Instant createdAt) {
     public static AttachmentDto from(Attachment a) {
+        UUID requestId = a.getRequest().getId();
+        UUID attachmentId = a.getId();
+        String downloadUrl =
+                attachmentId != null && requestId != null
+                        ? "/requests/" + requestId + "/attachments/" + attachmentId + "/download"
+                        : a.getUrl();
         return new AttachmentDto(
-                a.getId(),
-                a.getRequest().getId(),
+                attachmentId,
+                requestId,
                 a.getFileName(),
                 a.getFileType(),
                 a.getFileSize(),
-                a.getUrl(),
+                downloadUrl,
                 a.getCreatedAt());
     }
 }

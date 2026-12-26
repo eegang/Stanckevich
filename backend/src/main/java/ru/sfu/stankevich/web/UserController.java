@@ -27,8 +27,13 @@ public class UserController {
     @Transactional(readOnly = true)
     public List<UserDto> listUsers(@AuthenticationPrincipal UserPrincipal currentUser) {
         // P2: Clients cannot list users; technicians only see themselves; managers see all
-        if (currentUser.role() == Role.CLIENT) {
+        if (currentUser == null || currentUser.role() == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Access denied");
+        }
+        if (currentUser.role() == Role.MANAGER) {
+            return userRepository.findAllByOrderByCreatedAtDesc().stream()
+                    .map(UserDto::from)
+                    .toList();
         }
         if (currentUser.role() == Role.TECHNICIAN) {
             return userRepository
@@ -37,12 +42,16 @@ public class UserController {
                     .map(List::of)
                     .orElse(List.of());
         }
-        return userRepository.findAllByOrderByCreatedAtDesc().stream().map(UserDto::from).toList();
+        throw new ApiException(HttpStatus.FORBIDDEN, "Access denied");
     }
 
     @GetMapping("/technicians")
     @Transactional(readOnly = true)
-    public List<UserDto> listTechnicians() {
+    public List<UserDto> listTechnicians(@AuthenticationPrincipal UserPrincipal currentUser) {
+        if (currentUser == null
+                || (currentUser.role() != Role.MANAGER && currentUser.role() != Role.TECHNICIAN)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Access denied");
+        }
         return userRepository.findAllByRoleAndActiveTrueOrderByFullNameAsc(Role.TECHNICIAN).stream()
                 .map(UserDto::from)
                 .toList();

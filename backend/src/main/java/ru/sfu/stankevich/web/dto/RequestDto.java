@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 import ru.sfu.stankevich.domain.RepairRequest;
 import ru.sfu.stankevich.domain.enums.RequestStatus;
+import ru.sfu.stankevich.domain.enums.Role;
 
 public record RequestDto(
         UUID id,
@@ -20,7 +21,13 @@ public record RequestDto(
         String internalNotes,
         Instant createdAt,
         Instant updatedAt) {
+
     public static RequestDto from(RepairRequest r) {
+        return from(r, Role.MANAGER);
+    }
+
+    public static RequestDto from(RepairRequest r, Role viewerRole) {
+        String visibleInternalNotes = viewerRole == Role.CLIENT ? null : r.getInternalNotes();
         return new RequestDto(
                 r.getId(),
                 r.getClient().getId(),
@@ -33,7 +40,7 @@ public record RequestDto(
                 r.getStatus(),
                 r.getAssignedTo() != null ? r.getAssignedTo().getId() : null,
                 r.getAssignedTo() != null ? r.getAssignedTo().getFullName() : null,
-                r.getInternalNotes(),
+                visibleInternalNotes,
                 r.getCreatedAt(),
                 r.getUpdatedAt());
     }

@@ -57,7 +57,7 @@
   ```
 - **Миграции БД (Flyway) и резервное копирование (PostgreSQL):**
   ```bash
-  npm run db:migrate          # накат миграций V001..V004 из migrations/
+  npm run db:migrate          # накат миграций Flyway из backend/src/main/resources/db/migration/
   npm run db:info             # статус миграций (flyway_schema_history)
   npm run db:backup:full      # полное резервное копирование (pg_dump -Fc)
   npm run db:restore:verify   # проверка восстановления в чистую БД
@@ -106,6 +106,9 @@
 - ADR-001 — Выбор архитектурного стиля (Модульный монолит + SPA): [`docs/adr/001_architecture_style.md`](docs/adr/001_architecture_style.md)
 - ADR-002 — Выбор СУБД PostgreSQL и нормализация схемы до 3НФ: [`docs/adr/002_database_choice.md`](docs/adr/002_database_choice.md)
 - ADR-003 — Миграция бэкенда с FastAPI на Spring Boot: [`docs/adr/003_spring_boot_migration.md`](docs/adr/003_spring_boot_migration.md)
+- ADR-004 — Выбор способа сборки пользовательского интерфейса: [`docs/module7/adr/004_interface_approach.md`](docs/module7/adr/004_interface_approach.md)
+- ADR-005 — Выбор стиля взаимодействия (REST, OpenAPI 3.0.3, RFC 9457): [`docs/adr/005_api_style.md`](docs/adr/005_api_style.md)
+- ADR-006 — Выбор инструмента миграций БД (Flyway): [`docs/adr/006_migration_tool.md`](docs/adr/006_migration_tool.md)
 
 ### 5. Качество кода, тестирование и ИИ-ассистенты (Модуль 4)
 - Настройка среды разработки и IDE: [`docs/module4/environment_setup.md`](docs/module4/environment_setup.md)
@@ -114,8 +117,8 @@
 - Применение ИИ-ассистентов и анализ рисков: [`docs/module4/ai_usage_and_risks.md`](docs/module4/ai_usage_and_risks.md)
 
 ### 6. База данных, миграции, транзакции и резервное копирование (Модуль 5)
-- ADR выбора инструмента миграций (Flyway): [`docs/adr/002_migration_tool.md`](docs/adr/002_migration_tool.md)
-- Цепочка SQL-миграций (`V001`–`V004`): [`migrations/`](migrations/) (конфигурация: [`flyway.conf`](flyway.conf))
+- ADR-006 выбора инструмента миграций (Flyway): [`docs/adr/006_migration_tool.md`](docs/adr/006_migration_tool.md)
+- Цепочка SQL-миграций (единый источник истины): [`backend/src/main/resources/db/migration/`](backend/src/main/resources/db/migration/) (конфигурация: [`flyway.conf`](flyway.conf))
 - Словарь данных (таблицы, столбцы, перечисления, `COMMENT ON`): [`docs/module5/data-dictionary.md`](docs/module5/data-dictionary.md)
 - Демонстрация транзакций и уровней изоляции: [`docs/module5/transactions_demo/README.md`](docs/module5/transactions_demo/README.md)
 - Инструкция по резервному копированию и восстановлению (3-2-1, RPO/RTO): [`docs/module5/backup_instructions.md`](docs/module5/backup_instructions.md)

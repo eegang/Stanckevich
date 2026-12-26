@@ -46,6 +46,44 @@ class AccessPolicyTest {
                         ex ->
                                 assertThat(((ApiException) ex).getStatus())
                                         .isEqualTo(HttpStatus.FORBIDDEN));
+
+        RepairRequest unassigned = buildRequest(UUID.randomUUID(), null);
+        assertThatThrownBy(() -> policy.checkCanView(tech, unassigned))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    @Test
+    void failsClosedWhenUserOrRoleOrRequestIsNull() {
+        RepairRequest request = buildRequest(UUID.randomUUID(), null);
+        UserPrincipal nullRoleUser =
+                new UserPrincipal(UUID.randomUUID(), "x@test.com", "NoRole", null, true);
+
+        assertThatThrownBy(() -> policy.checkCanView(null, request))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
+
+        assertThatThrownBy(() -> policy.checkCanView(nullRoleUser, request))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
+
+        UserPrincipal manager =
+                new UserPrincipal(UUID.randomUUID(), "m@test.com", "Manager", Role.MANAGER, true);
+        assertThatThrownBy(() -> policy.checkCanView(manager, null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
     }
 
     @Test

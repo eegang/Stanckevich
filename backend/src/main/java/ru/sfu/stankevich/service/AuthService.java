@@ -34,7 +34,7 @@ public class AuthService {
     public AuthResponse register(RegisterRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmail(normalizedEmail)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Email already registered");
+            throw new ApiException(HttpStatus.CONFLICT, "Email already registered");
         }
 
         User user = new User();

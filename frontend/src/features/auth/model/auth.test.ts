@@ -50,6 +50,7 @@ describe("useAuth store", () => {
     expect(useAuth.getState().isAuthenticated).toBe(true);
     expect(useAuth.getState().token).toBe("jwt-123");
     expect(useAuth.getState().user?.email).toBe("client@test.com");
+    expect(localStorage.getItem("stankevich-auth")).toContain("jwt-123");
 
     useAuth.getState().setUser({ ...demoUser, full_name: "Новое Имя" });
     expect(useAuth.getState().user?.full_name).toBe("Новое Имя");

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowLeft, Image, Upload, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, FileText, Image, Upload, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { AppLayout } from "../widgets/layout/AppLayout";
 import { Button } from "../shared/ui/Button";
@@ -22,6 +22,16 @@ const MACHINE_TYPES = [
   "Другое",
 ];
 
+const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+const MAX_FILES = 5;
+
+interface PendingFile {
+  key: string;
+  file: File;
+  uploaded: boolean;
+}
+
 export default function NewRequestPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -35,7 +45,10 @@ export default function NewRequestPage() {
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<{ message: string; kind: string } | null>(null);
-  const [files, setFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
+  const [files, setFiles] = useState<PendingFile[]>([]);
+  const createdRequestIdRef = useRef<string | null>(null);
   const idempotencyKeyRef = useRef<string>(
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
@@ -47,27 +60,84 @@ export default function NewRequestPage() {
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: "" }));
   };
 
-  const handleFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = Array.from(event.target.files || []);
-    const valid = selected.filter(
-      (file) =>
-        ["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type) &&
-        file.size <= 10 * 1024 * 1024
-    );
-    setFiles((prev) => [...prev, ...valid].slice(0, 5));
+  const processSelectedFiles = (selected: File[]) => {
+    setFileError("");
+    const rejected: string[] = [];
+    const valid: PendingFile[] = [];
+
+    for (const file of selected) {
+      if (!ALLOWED_MIME_TYPES.has(file.type)) {
+        rejected.push(`${file.name} (неподдерживаемый формат)`);
+        continue;
+      }
+      if (file.size > MAX_FILE_SIZE_BYTES) {
+        rejected.push(`${file.name} (больше 10 МБ)`);
+        continue;
+      }
+      valid.push({
+        key: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 7)}`,
+        file,
+        uploaded: false,
+      });
+    }
+
+    setFiles((prev) => {
+      const remainingSlots = Math.max(0, MAX_FILES - prev.length);
+      if (valid.length > remainingSlots) {
+        rejected.push(`превышен лимит в ${MAX_FILES} файлов`);
+      }
+      const accepted = valid.slice(0, remainingSlots);
+      return [...prev, ...accepted];
+    });
+
+    if (rejected.length > 0) {
+      setFileError(
+        `Отклонено: ${rejected.join(", ")}. Допустимы JPEG, PNG, WEBP, PDF до 10 МБ (максимум ${MAX_FILES} файлов).`
+      );
+    }
   };
 
-  const removeFile = (index: number) => {
-    setFiles((prev) => prev.filter((_, currentIndex) => currentIndex !== index));
+  const handleFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(event.target.files || []);
+    if (selected.length > 0) {
+      processSelectedFiles(selected);
+    }
+    event.target.value = "";
+  };
+
+  const handleDragOver = (event: React.DragEvent<HTMLLabelElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const handleDragLeave = (event: React.DragEvent<HTMLLabelElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (event: React.DragEvent<HTMLLabelElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+    const dropped = Array.from(event.dataTransfer.files || []);
+    if (dropped.length > 0) {
+      processSelectedFiles(dropped);
+    }
+  };
+
+  const removeFile = (key: string) => {
+    setFiles((prev) => prev.filter((item) => item.key !== key));
   };
 
   const validate = () => {
     const nextErrors: Record<string, string> = {};
     if (!form.machine_name.trim()) nextErrors.machine_name = "Название обязательно";
-    else if (form.machine_name.length < 3) nextErrors.machine_name = "Минимум 3 символа";
+    else if (form.machine_name.trim().length < 3) nextErrors.machine_name = "Минимум 3 символа";
     if (!form.machine_type) nextErrors.machine_type = "Выберите тип";
     if (!form.description.trim()) nextErrors.description = "Описание обязательно";
-    else if (form.description.length < 10) nextErrors.description = "Минимум 10 символов";
+    else if (form.description.trim().length < 10) nextErrors.description = "Минимум 10 символов";
     if (!form.contact_person.trim()) nextErrors.contact_person = "Контактное лицо обязательно";
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
@@ -80,24 +150,33 @@ export default function NewRequestPage() {
 
     setLoading(true);
     try {
-      const created = await requestsApi.create(
-        {
-          client_id: user.id,
-          client_name: user.company_name || user.full_name,
-          machine_name: form.machine_name,
-          machine_type: form.machine_type,
-          serial_number: form.serial_number || undefined,
-          description: form.description,
-          contact_person: form.contact_person,
-        },
-        idempotencyKeyRef.current
-      );
-
-      for (const file of files) {
-        await filesApi.upload(created.id, file);
+      let requestId = createdRequestIdRef.current;
+      if (!requestId) {
+        const created = await requestsApi.create(
+          {
+            machine_name: form.machine_name.trim(),
+            machine_type: form.machine_type,
+            serial_number: form.serial_number.trim() || undefined,
+            description: form.description.trim(),
+            contact_person: form.contact_person.trim(),
+          },
+          idempotencyKeyRef.current
+        );
+        requestId = created.id;
+        createdRequestIdRef.current = requestId;
       }
 
-      navigate(`/client/requests/${created.id}`);
+      for (const item of files) {
+        if (item.uploaded) continue;
+        await filesApi.upload(requestId, item.file);
+        setFiles((prev) =>
+          prev.map((current) =>
+            current.key === item.key ? { ...current, uploaded: true } : current
+          )
+        );
+      }
+
+      navigate(`/client/requests/${requestId}`);
     } catch (error) {
       const classified = classifyApiError(error, "Не удалось создать заявку. Проверьте данные.");
       setSubmitError({ message: classified.message, kind: classified.kind });
@@ -118,7 +197,9 @@ export default function NewRequestPage() {
 
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Новая заявка</h1>
-          <p className="text-sm text-neutral-500 mt-0.5">Опишите проблему и приложите фотографии</p>
+          <p className="text-sm text-neutral-500 mt-0.5">
+            Опишите проблему и приложите фотографии или документы
+          </p>
         </div>
 
         <Card>
@@ -183,15 +264,20 @@ export default function NewRequestPage() {
 
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-neutral-700">
-                  Фотографии (до 5 файлов, max 10MB)
+                  Файлы (до 5 файлов, JPEG/PNG/WEBP/PDF, max 10 МБ)
                 </label>
                 <label
                   htmlFor="file-upload"
+                  onDragOver={handleDragOver}
+                  onDragLeave={handleDragLeave}
+                  onDrop={handleDrop}
                   className={cn(
                     "flex flex-col items-center justify-center w-full h-32 rounded-lg border-2 border-dashed cursor-pointer transition-colors",
-                    files.length > 0
-                      ? "border-neutral-300 bg-neutral-50 hover:bg-neutral-100"
-                      : "border-neutral-300 hover:border-neutral-400 hover:bg-neutral-50"
+                    isDragging
+                      ? "border-neutral-900 bg-neutral-100"
+                      : files.length > 0
+                        ? "border-neutral-300 bg-neutral-50 hover:bg-neutral-100"
+                        : "border-neutral-300 hover:border-neutral-400 hover:bg-neutral-50"
                   )}
                 >
                   <Upload className="h-6 w-6 text-neutral-400 mb-2" />
@@ -208,25 +294,45 @@ export default function NewRequestPage() {
                   />
                 </label>
 
+                {fileError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+                  >
+                    {fileError}
+                  </div>
+                )}
+
                 {files.length > 0 && (
                   <div className="flex flex-wrap gap-2 mt-2">
-                    {files.map((file, index) => (
+                    {files.map((item) => (
                       <div
-                        key={`${file.name}-${index}`}
+                        key={item.key}
                         className="flex items-center gap-2 bg-neutral-100 rounded-lg px-3 py-2 text-sm"
                       >
-                        <Image className="h-4 w-4 text-neutral-500" />
-                        <span className="text-neutral-700 truncate max-w-[150px]">{file.name}</span>
-                        <span className="text-neutral-400 text-xs">
-                          ({(file.size / 1024 / 1024).toFixed(1)}MB)
+                        {item.uploaded ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                        ) : item.file.type === "application/pdf" ? (
+                          <FileText className="h-4 w-4 text-neutral-500 shrink-0" />
+                        ) : (
+                          <Image className="h-4 w-4 text-neutral-500 shrink-0" />
+                        )}
+                        <span className="text-neutral-700 truncate max-w-[150px]">
+                          {item.file.name}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => removeFile(index)}
-                          className="text-neutral-400 hover:text-red-500"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
+                        <span className="text-neutral-400 text-xs">
+                          ({(item.file.size / 1024 / 1024).toFixed(1)} МБ)
+                        </span>
+                        {!item.uploaded && (
+                          <button
+                            type="button"
+                            onClick={() => removeFile(item.key)}
+                            aria-label={`Удалить ${item.file.name}`}
+                            className="text-neutral-400 hover:text-red-500"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -238,7 +344,7 @@ export default function NewRequestPage() {
                   Отмена
                 </Button>
                 <Button type="submit" loading={loading}>
-                  Создать заявку
+                  {createdRequestIdRef.current ? "Повторить загрузку файлов" : "Создать заявку"}
                 </Button>
               </div>
             </form>

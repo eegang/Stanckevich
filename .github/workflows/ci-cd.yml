@@ -77,12 +77,13 @@ jobs:
       - name: Backend formatting, Checkstyle, and SpotBugs
         run: ./backend/mvnw -f backend/pom.xml -B spotless:check checkstyle:check compile spotbugs:check
 
-      - name: Frontend Prettier, ESLint, and OpenAPI lint
+      - name: Frontend Prettier, ESLint, OpenAPI lint, and Shell syntax check
         run: |
           npm ci
           npm run format:check
           npm run lint:frontend
           npm run api:lint
+          bash -n scripts/*.sh
 
   test:
     name: test
@@ -109,10 +110,10 @@ jobs:
             package-lock.json
             frontend/package-lock.json
 
-      - name: Run backend unit tests and JaCoCo report
-        run: ./backend/mvnw -f backend/pom.xml -B test -Dtest='*Test,!*IntegrationTest,!*ApplicationTests' jacoco:report
+      - name: Run backend unit tests and enforce JaCoCo coverage
+        run: ./backend/mvnw -f backend/pom.xml -B test -Dtest='*Test,!*IntegrationTest,!*ApplicationTests' jacoco:report jacoco:check
 
-      - name: Run frontend unit tests and coverage
+      - name: Run frontend unit tests and enforce Vitest coverage
         run: |
           npm ci
           npm --prefix frontend ci
@@ -132,9 +133,39 @@ jobs:
           name: vitest-coverage
           path: frontend/coverage/
 
+  integration-test:
+    name: integration-test
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Run backend integration tests (Testcontainers)
+        env:
+          JWT_SECRET: ci-9f8e7d6c5b4a3210fedcba9876543210abcdef123456
+        run: ./backend/mvnw -f backend/pom.xml -B test -Dtest='ApiContractIntegrationTest,StankevichApplicationTests'
+
+      - name: Validate Docker Compose configuration
+        env:
+          POSTGRES_PASSWORD: ci-compose-check-password
+          JWT_SECRET: ci-9f8e7d6c5b4a3210fedcba9876543210abcdef123456
+        run: |
+          cp .env.example .env
+          docker compose config -q
+          rm -f .env
+
   docker-build:
     name: docker-build
-    needs: [static-analysis, test]
+    needs: [static-analysis, test, integration-test]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -167,6 +198,7 @@ jobs:
   publish:
     name: publish
     needs: [docker-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -186,13 +218,21 @@ jobs:
         id: repo
         run: echo "name=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
-      - name: Extract Docker metadata
-        id: meta
+      - name: Extract Docker metadata (backend)
+        id: meta-backend
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ steps.repo.outputs.name }}
+          images: ${{ env.REGISTRY }}/${{ steps.repo.outputs.name }}-backend
           tags: |
-            type=ref,event=pr
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Extract Docker metadata (frontend)
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ steps.repo.outputs.name }}-frontend
+          tags: |
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
@@ -202,7 +242,19 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build and push frontend image to GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          build-args: VITE_API_URL=/api
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend

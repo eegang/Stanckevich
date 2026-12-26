@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Filter } from "lucide-react";
 import { AppLayout } from "../widgets/layout/AppLayout";
+import { Button } from "../shared/ui/Button";
 import { Card, CardContent } from "../shared/ui/Card";
 import { EmptyState } from "../shared/ui/EmptyState";
+import { Pagination } from "../shared/ui/Pagination";
 import { Select } from "../shared/ui/Select";
 import { TableSkeleton } from "../shared/ui/Skeleton";
 import { StatusBadge } from "../shared/ui/StatusBadge";
-import { formatDate } from "../shared/lib/utils";
+import { extractApiError, formatDate } from "../shared/lib/utils";
 import { requestsApi } from "../services/api";
 import { useAuth } from "../features/auth/model/auth";
 import type { RepairRequest, Status } from "../shared/types";
@@ -15,31 +17,49 @@ import type { RepairRequest, Status } from "../shared/types";
 export default function TechnicianRequestsPage() {
   const { user } = useAuth();
   const [requests, setRequests] = useState<RepairRequest[]>([]);
+  const [totalPages, setTotalPages] = useState(1);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [statusFilter, setStatusFilter] = useState<Status | "">("");
 
-  const load = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
-    try {
-      const response = await requestsApi.getAll({
-        assigned_to: user.id,
-        page: 1,
-        limit: 50,
-        status: statusFilter || undefined,
-        sort: "created_at",
-        order: "desc",
-      });
-      setRequests(response.data);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
-    }
-  }, [statusFilter, user]);
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!user) return;
+      setLoading(true);
+      setLoadError("");
+      try {
+        const response = await requestsApi.getAll(
+          {
+            assigned_to: user.id,
+            page,
+            limit: 10,
+            status: statusFilter || undefined,
+            sort: "created_at",
+            order: "desc",
+          },
+          signal
+        );
+        if (signal?.aborted) return;
+        setRequests(response.data);
+        setTotalPages(response.meta.pages || response.meta.totalPages || 1);
+      } catch (error) {
+        if (signal?.aborted) return;
+        console.error(error);
+        setLoadError(extractApiError(error, "Не удалось загрузить список заявок"));
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [page, statusFilter, user]
+  );
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   return (
@@ -62,7 +82,10 @@ export default function TechnicianRequestsPage() {
                   { value: "done", label: "Готово" },
                 ]}
                 value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value as Status | "")}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value as Status | "");
+                  setPage(1);
+                }}
               />
             </div>
           </CardContent>
@@ -73,65 +96,84 @@ export default function TechnicianRequestsPage() {
             <CardContent className="pt-5">
               <TableSkeleton rows={5} />
             </CardContent>
+          ) : loadError ? (
+            <CardContent className="pt-5">
+              <div
+                role="alert"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                <span>{loadError}</span>
+                <Button size="sm" variant="secondary" onClick={() => void load()}>
+                  Повторить
+                </Button>
+              </div>
+            </CardContent>
           ) : requests.length === 0 ? (
             <CardContent className="pt-5">
               <EmptyState
                 title="Нет заявок"
-                description="Ожидайте назначения от менеджера"
-                icon="inbox"
+                description={
+                  statusFilter ? "Измените фильтр статуса" : "Ожидайте назначения от менеджера"
+                }
+                icon={statusFilter ? "search" : "inbox"}
               />
             </CardContent>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-neutral-200">
-                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
-                      Станок
-                    </th>
-                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">
-                      Клиент
-                    </th>
-                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
-                      Статус
-                    </th>
-                    <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">
-                      Дата
-                    </th>
-                    <th className="text-right py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {requests.map((request) => (
-                    <tr
-                      key={request.id}
-                      className="border-b border-neutral-100 last:border-0 hover:bg-neutral-50 transition-colors"
-                    >
-                      <td className="py-3 px-4 font-medium text-neutral-900">
-                        {request.machine_name}
-                      </td>
-                      <td className="py-3 px-4 text-neutral-600 hidden sm:table-cell">
-                        {request.client_name}
-                      </td>
-                      <td className="py-3 px-4">
-                        <StatusBadge status={request.status} />
-                      </td>
-                      <td className="py-3 px-4 text-neutral-500 hidden sm:table-cell">
-                        {formatDate(request.created_at)}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <Link
-                          to={`/technician/requests/${request.id}`}
-                          className="text-sm text-neutral-500 hover:text-neutral-900"
-                        >
-                          Открыть →
-                        </Link>
-                      </td>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-neutral-200">
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
+                        Станок
+                      </th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">
+                        Клиент
+                      </th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider">
+                        Статус
+                      </th>
+                      <th className="text-left py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider hidden sm:table-cell">
+                        Дата
+                      </th>
+                      <th className="text-right py-3 px-4 font-medium text-neutral-500 text-xs uppercase tracking-wider" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {requests.map((request) => (
+                      <tr
+                        key={request.id}
+                        className="border-b border-neutral-100 last:border-0 hover:bg-neutral-50 transition-colors"
+                      >
+                        <td className="py-3 px-4 font-medium text-neutral-900">
+                          {request.machine_name}
+                        </td>
+                        <td className="py-3 px-4 text-neutral-600 hidden sm:table-cell">
+                          {request.client_name}
+                        </td>
+                        <td className="py-3 px-4">
+                          <StatusBadge status={request.status} />
+                        </td>
+                        <td className="py-3 px-4 text-neutral-500 hidden sm:table-cell">
+                          {formatDate(request.created_at)}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <Link
+                            to={`/technician/requests/${request.id}`}
+                            className="text-sm text-neutral-500 hover:text-neutral-900"
+                          >
+                            Открыть →
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="px-4 pb-4">
+                <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+              </div>
+            </>
           )}
         </Card>
       </div>

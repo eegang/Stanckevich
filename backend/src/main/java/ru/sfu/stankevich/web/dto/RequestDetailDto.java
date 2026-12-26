@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import ru.sfu.stankevich.domain.RepairRequest;
 import ru.sfu.stankevich.domain.enums.RequestStatus;
+import ru.sfu.stankevich.domain.enums.Role;
 
 public record RequestDetailDto(
         UUID id,
@@ -24,11 +25,30 @@ public record RequestDetailDto(
         List<AttachmentDto> attachments,
         List<CommentDto> comments,
         List<AuditLogDto> auditLogs) {
+
+    public RequestDetailDto {
+        attachments = attachments == null ? List.of() : List.copyOf(attachments);
+        comments = comments == null ? List.of() : List.copyOf(comments);
+        auditLogs = auditLogs == null ? List.of() : List.copyOf(auditLogs);
+    }
+
     public static RequestDetailDto from(
             RepairRequest r,
             List<AttachmentDto> attachments,
             List<CommentDto> comments,
             List<AuditLogDto> auditLogs) {
+        return from(r, attachments, comments, auditLogs, Role.MANAGER);
+    }
+
+    public static RequestDetailDto from(
+            RepairRequest r,
+            List<AttachmentDto> attachments,
+            List<CommentDto> comments,
+            List<AuditLogDto> auditLogs,
+            Role viewerRole) {
+        boolean isClient = viewerRole == Role.CLIENT;
+        String visibleInternalNotes = isClient ? null : r.getInternalNotes();
+        List<AuditLogDto> visibleAuditLogs = isClient ? List.of() : auditLogs;
         return new RequestDetailDto(
                 r.getId(),
                 r.getClient().getId(),
@@ -41,11 +61,11 @@ public record RequestDetailDto(
                 r.getStatus(),
                 r.getAssignedTo() != null ? r.getAssignedTo().getId() : null,
                 r.getAssignedTo() != null ? r.getAssignedTo().getFullName() : null,
-                r.getInternalNotes(),
+                visibleInternalNotes,
                 r.getCreatedAt(),
                 r.getUpdatedAt(),
                 attachments,
                 comments,
-                auditLogs);
+                visibleAuditLogs);
     }
 }

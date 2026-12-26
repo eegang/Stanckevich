@@ -1,63 +1,125 @@
 package ru.sfu.stankevich.service;
 
-import java.util.Map;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.annotation.Transactional;
+import ru.sfu.stankevich.domain.IdempotencyKey;
+import ru.sfu.stankevich.error.ApiException;
+import ru.sfu.stankevich.repository.IdempotencyKeyRepository;
 
 /**
- * Хранит ключи идемпотентности для предотвращения дублирования заявок при повторных POST-запросах.
+ * Персистентное хранилище ключей идемпотентности (БД PostgreSQL) с проверкой SHA-256 хэша тела
+ * запроса и ограничением времени жизни (TTL, NFR-07).
  */
 @Service
 public class IdempotencyService {
 
-    private static final int MAX_ENTRIES = 10_000;
-    private final Map<String, UUID> cache = new ConcurrentHashMap<>();
+    public static final int MAX_KEY_LENGTH = 128;
+    public static final Duration DEFAULT_TTL = Duration.ofHours(24);
 
-    public Optional<UUID> find(UUID userId, String idempotencyKey) {
-        String normalized = normalize(userId, idempotencyKey);
-        if (normalized == null) {
-            return Optional.empty();
-        }
-        return Optional.ofNullable(cache.get(normalized));
+    private final IdempotencyKeyRepository repository;
+    private final Clock clock;
+
+    @Autowired
+    public IdempotencyService(IdempotencyKeyRepository repository) {
+        this(repository, Clock.systemUTC());
     }
 
-    public void recordAfterCommit(UUID userId, String idempotencyKey, UUID requestId) {
-        String normalized = normalize(userId, idempotencyKey);
-        if (normalized == null || requestId == null) {
-            return;
-        }
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(
-                    new TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            store(normalized, requestId);
-                        }
-                    });
-        } else {
-            store(normalized, requestId);
-        }
+    IdempotencyService(IdempotencyKeyRepository repository, Clock clock) {
+        this.repository = repository;
+        this.clock = clock;
     }
 
-    private void store(String compositeKey, UUID requestId) {
-        if (cache.size() >= MAX_ENTRIES) {
-            cache.clear();
-        }
-        cache.putIfAbsent(compositeKey, requestId);
-    }
-
-    private String normalize(UUID userId, String idempotencyKey) {
-        if (userId == null || idempotencyKey == null) {
+    public String normalizeAndValidateKey(String idempotencyKey) {
+        if (idempotencyKey == null) {
             return null;
         }
         String trimmed = idempotencyKey.trim();
         if (trimmed.isEmpty()) {
             return null;
         }
-        return userId + ":" + trimmed;
+        if (trimmed.length() > MAX_KEY_LENGTH) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Idempotency-Key must be at most " + MAX_KEY_LENGTH + " characters");
+        }
+        return trimmed;
+    }
+
+    public String hashPayload(String... parts) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            if (parts != null) {
+                for (int i = 0; i < parts.length; i++) {
+                    if (i > 0) {
+                        digest.update((byte) '|');
+                    }
+                    String part = parts[i];
+                    String encoded = part == null ? "<null>" : part.length() + ":" + part;
+                    digest.update(encoded.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable", ex);
+        }
+    }
+
+    @Transactional
+    public Optional<UUID> find(UUID userId, String idempotencyKey, String payloadHash) {
+        String key = normalizeAndValidateKey(idempotencyKey);
+        if (userId == null || key == null) {
+            return Optional.empty();
+        }
+        Optional<IdempotencyKey> existingOpt =
+                repository.findByUserIdAndIdempotencyKey(userId, key);
+        if (existingOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        IdempotencyKey entry = existingOpt.get();
+        Instant now = Instant.now(clock);
+        if (!entry.getExpiresAt().isAfter(now)) {
+            repository.delete(entry);
+            repository.flush();
+            return Optional.empty();
+        }
+        if (payloadHash != null && !payloadHash.equals(entry.getPayloadHash())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Idempotency-Key already used with a different request payload");
+        }
+        return Optional.of(entry.getRequestId());
+    }
+
+    @Transactional
+    public void record(UUID userId, String idempotencyKey, String payloadHash, UUID requestId) {
+        String key = normalizeAndValidateKey(idempotencyKey);
+        if (userId == null || key == null || requestId == null) {
+            return;
+        }
+        Instant now = Instant.now(clock);
+        IdempotencyKey entity = new IdempotencyKey();
+        entity.setUserId(userId);
+        entity.setIdempotencyKey(key);
+        entity.setPayloadHash(payloadHash != null ? payloadHash : "");
+        entity.setRequestId(requestId);
+        entity.setCreatedAt(now);
+        entity.setExpiresAt(now.plus(DEFAULT_TTL));
+        repository.saveAndFlush(entity);
+    }
+
+    @Transactional
+    public int purgeExpired() {
+        return repository.deleteExpired(Instant.now(clock));
     }
 }

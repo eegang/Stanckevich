@@ -1,9 +1,14 @@
 package ru.sfu.stankevich.web;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,6 +46,33 @@ public class AttachmentController {
     public List<AttachmentDto> getAttachments(
             @PathVariable UUID requestId, @AuthenticationPrincipal UserPrincipal currentUser) {
         return attachmentService.listAttachments(requestId, currentUser);
+    }
+
+    @GetMapping("/attachments/{attachmentId}/download")
+    public ResponseEntity<Resource> downloadAttachment(
+            @PathVariable UUID requestId,
+            @PathVariable UUID attachmentId,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+        AttachmentService.DownloadedAttachment downloaded =
+                attachmentService.loadAttachmentFile(requestId, attachmentId, currentUser);
+
+        ContentDisposition disposition =
+                MediaType.APPLICATION_PDF_VALUE.equals(downloaded.contentType())
+                        ? ContentDisposition.attachment()
+                                .filename(downloaded.fileName(), StandardCharsets.UTF_8)
+                                .build()
+                        : ContentDisposition.inline()
+                                .filename(downloaded.fileName(), StandardCharsets.UTF_8)
+                                .build();
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(downloaded.contentType()))
+                .contentLength(downloaded.contentLength())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Cache-Control", "private, no-store")
+                .header("Content-Security-Policy", "default-src 'none'; sandbox")
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .body(downloaded.resource());
     }
 
     @GetMapping("/audit")

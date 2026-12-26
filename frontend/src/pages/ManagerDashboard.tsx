@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -17,16 +17,18 @@ import { Card, CardContent, CardHeader, CardTitle } from "../shared/ui/Card";
 import { CardSkeleton } from "../shared/ui/Skeleton";
 import { StatusBadge } from "../shared/ui/StatusBadge";
 import { STATUS_CONFIG } from "../shared/lib/constants";
-import { extractApiError, formatDate } from "../shared/lib/utils";
-import { requestsApi, usersApi } from "../services/api";
-import type { PeriodReport, RepairRequest, StatusStats, User } from "../shared/types";
+import { escapeCsvCell, extractApiError, formatDate } from "../shared/lib/utils";
+import { requestsApi } from "../services/api";
+import type { PeriodReport, RepairRequest, StatusStats, TechnicianWorkload } from "../shared/types";
 
 export default function ManagerDashboard() {
   const [stats, setStats] = useState<StatusStats | null>(null);
   const [requests, setRequests] = useState<RepairRequest[]>([]);
   const [unassigned, setUnassigned] = useState<RepairRequest[]>([]);
-  const [users, setUsers] = useState<User[]>([]);
+  const [unassignedTotal, setUnassignedTotal] = useState(0);
+  const [techWorkload, setTechWorkload] = useState<TechnicianWorkload[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [reportFrom, setReportFrom] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 30);
@@ -37,28 +39,38 @@ export default function ManagerDashboard() {
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState("");
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const [statsResponse, allRequests, newRequests, allUsers] = await Promise.all([
-          requestsApi.getStats(),
-          requestsApi.getAll({ page: 1, limit: 5, sort: "created_at", order: "desc" }),
-          requestsApi.getAll({ status: "new", limit: 5 }),
-          usersApi.getAll(),
-        ]);
-        setStats(statsResponse);
-        setRequests(allRequests.data);
-        setUnassigned(newRequests.data.filter((item: RepairRequest) => !item.assigned_to));
-        setUsers(allUsers);
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const [statsResponse, allRequests, unassignedResponse, workloadResponse] = await Promise.all([
+        requestsApi.getStats(),
+        requestsApi.getAll({ page: 1, limit: 5, sort: "created_at", order: "desc" }),
+        requestsApi.getAll({
+          unassigned: true,
+          page: 1,
+          limit: 5,
+          sort: "created_at",
+          order: "desc",
+        }),
+        requestsApi.getWorkload(),
+      ]);
+      setStats(statsResponse);
+      setRequests(allRequests.data);
+      setUnassigned(unassignedResponse.data);
+      setUnassignedTotal(unassignedResponse.meta.total);
+      setTechWorkload(workloadResponse);
+    } catch (error) {
+      console.error(error);
+      setLoadError(extractApiError(error, "Не удалось загрузить данные панели менеджера"));
+    } finally {
+      setLoading(false);
     }
-
-    load();
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const handleGenerateReport = async () => {
     setReportError("");
@@ -89,7 +101,7 @@ export default function ManagerDashboard() {
       r.created_at,
     ]);
     const csv = [header, ...rows]
-      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";"))
+      .map((row) => row.map((cell) => escapeCsvCell(cell)).join(";"))
       .join("\n");
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -99,19 +111,6 @@ export default function ManagerDashboard() {
     link.click();
     URL.revokeObjectURL(url);
   };
-
-  const technicians = useMemo(() => users.filter((user) => user.role === "technician"), [users]);
-
-  const techWorkload = useMemo(
-    () =>
-      technicians.map((tech) => ({
-        ...tech,
-        activeCount:
-          requests.filter((request) => request.assigned_to === tech.id && request.status !== "done")
-            .length || 0,
-      })),
-    [requests, technicians]
-  );
 
   const statCards = [
     { key: "new" as const, label: "Новые", icon: FileText, color: STATUS_CONFIG.new.color },
@@ -137,6 +136,18 @@ export default function ManagerDashboard() {
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Панель менеджера</h1>
           <p className="text-sm text-neutral-500 mt-0.5">Управление заявками и техниками</p>
         </div>
+
+        {loadError && (
+          <div
+            role="alert"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            <span>{loadError}</span>
+            <Button size="sm" variant="secondary" onClick={() => void load()}>
+              Повторить
+            </Button>
+          </div>
+        )}
 
         {loading ? (
           <CardSkeleton count={4} />
@@ -172,6 +183,11 @@ export default function ManagerDashboard() {
               <CardTitle className="flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 text-amber-500" />
                 Без техника
+                {!loading && !loadError && unassignedTotal > 0 && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                    {unassignedTotal}
+                  </span>
+                )}
               </CardTitle>
               <Link
                 to="/manager/requests"
@@ -191,7 +207,9 @@ export default function ManagerDashboard() {
                     </div>
                   ))}
                 </div>
-              ) : unassigned.length === 0 ? (
+              ) : loadError ? (
+                <p className="text-sm text-red-600 text-center py-4">{loadError}</p>
+              ) : unassignedTotal === 0 ? (
                 <p className="text-sm text-neutral-400 text-center py-4">Все заявки назначены</p>
               ) : (
                 <div className="space-y-2">
@@ -219,6 +237,11 @@ export default function ManagerDashboard() {
                       </div>
                     </div>
                   ))}
+                  {unassignedTotal > unassigned.length && (
+                    <p className="pt-1 text-xs text-neutral-500 text-right">
+                      Показано {unassigned.length} из {unassignedTotal} неназначенных заявок
+                    </p>
+                  )}
                 </div>
               )}
             </CardContent>
@@ -241,28 +264,34 @@ export default function ManagerDashboard() {
                     </div>
                   ))}
                 </div>
-              ) : technicians.length === 0 ? (
-                <p className="text-sm text-neutral-400 text-center py-4">Нет техников</p>
+              ) : loadError ? (
+                <p className="text-sm text-red-600 text-center py-4">{loadError}</p>
+              ) : techWorkload.length === 0 ? (
+                <p className="text-sm text-neutral-400 text-center py-4">Нет активных техников</p>
               ) : (
                 <div className="space-y-2">
                   {techWorkload.map((tech) => (
                     <div
-                      key={tech.id}
+                      key={tech.technician_id}
                       className="flex items-center justify-between p-3 rounded-lg border border-neutral-100"
                     >
                       <div className="flex items-center gap-3">
                         <div className="h-9 w-9 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 text-sm font-medium">
-                          {tech.full_name.charAt(0)}
+                          {tech.technician_name.charAt(0)}
                         </div>
                         <div>
-                          <p className="text-sm font-medium text-neutral-900">{tech.full_name}</p>
-                          <p className="text-xs text-neutral-500">Техник</p>
+                          <p className="text-sm font-medium text-neutral-900">
+                            {tech.technician_name}
+                          </p>
+                          <p className="text-xs text-neutral-500">
+                            Всего: {tech.total} · Готово: {tech.done}
+                          </p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
                         <Wrench className="h-4 w-4 text-neutral-400" />
                         <span className="text-sm font-semibold text-neutral-900">
-                          {tech.activeCount} активных
+                          {tech.active} активных
                         </span>
                       </div>
                     </div>
@@ -295,6 +324,8 @@ export default function ManagerDashboard() {
                   </div>
                 ))}
               </div>
+            ) : loadError ? (
+              <p className="text-sm text-red-600 text-center py-4">{loadError}</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">

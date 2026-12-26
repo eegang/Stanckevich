@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, CheckCircle, Clock, PauseCircle, Wrench } from "lucide-react";
 import { AppLayout } from "../widgets/layout/AppLayout";
+import { Button } from "../shared/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../shared/ui/Card";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { CardSkeleton } from "../shared/ui/Skeleton";
 import { StatusBadge } from "../shared/ui/StatusBadge";
 import { STATUS_CONFIG } from "../shared/lib/constants";
-import { formatDate } from "../shared/lib/utils";
+import { extractApiError, formatDate } from "../shared/lib/utils";
 import { requestsApi } from "../services/api";
 import { useAuth } from "../features/auth/model/auth";
 import type { RepairRequest, StatusStats } from "../shared/types";
@@ -17,32 +18,36 @@ export default function TechnicianDashboard() {
   const [stats, setStats] = useState<StatusStats | null>(null);
   const [requests, setRequests] = useState<RepairRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const [statsResponse, requestsResponse] = await Promise.all([
+        requestsApi.getStats({ filter_id: user.id, filter_type: "technician" }),
+        requestsApi.getAll({
+          assigned_to: user.id,
+          page: 1,
+          limit: 10,
+          sort: "created_at",
+          order: "desc",
+        }),
+      ]);
+      setStats(statsResponse);
+      setRequests(requestsResponse.data);
+    } catch (error) {
+      console.error(error);
+      setLoadError(extractApiError(error, "Не удалось загрузить данные дашборда"));
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
 
   useEffect(() => {
-    async function load() {
-      if (!user) return;
-      try {
-        const [statsResponse, requestsResponse] = await Promise.all([
-          requestsApi.getStats({ filter_id: user.id, filter_type: "technician" }),
-          requestsApi.getAll({
-            assigned_to: user.id,
-            page: 1,
-            limit: 10,
-            sort: "created_at",
-            order: "desc",
-          }),
-        ]);
-        setStats(statsResponse);
-        setRequests(requestsResponse.data);
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    load();
-  }, [user]);
+    void load();
+  }, [load]);
 
   const statCards = [
     {
@@ -72,6 +77,18 @@ export default function TechnicianDashboard() {
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900">Панель техника</h1>
           <p className="text-sm text-neutral-500 mt-0.5">Ваши назначенные заявки</p>
         </div>
+
+        {loadError && (
+          <div
+            role="alert"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            <span>{loadError}</span>
+            <Button size="sm" variant="secondary" onClick={() => void load()}>
+              Повторить
+            </Button>
+          </div>
+        )}
 
         {loading ? (
           <CardSkeleton count={3} />
@@ -126,6 +143,8 @@ export default function TechnicianDashboard() {
                   </div>
                 ))}
               </div>
+            ) : loadError ? (
+              <p className="text-sm text-red-600 text-center py-4">{loadError}</p>
             ) : requests.length === 0 ? (
               <EmptyState
                 title="Нет назначенных заявок"

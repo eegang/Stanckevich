@@ -1,4 +1,4 @@
-# ADR-002 (дополнение): Выбор инструмента миграций базы данных (Flyway)
+# ADR-006: Выбор инструмента миграций базы данных (Flyway)
 
 - **Статус:** Принято
 - **Дата:** 02.12.2026
@@ -27,16 +27,16 @@
 | Контроль целостности | Таблица `flyway_schema_history` + SHA-256 контрольные суммы | `DATABASECHANGELOG` | `alembic_version` |
 | Порог входа и читаемость | Минимальный, 100% прозрачный SQL | Средний (абстракция changeset) | Привязан к Python/ORM |
 
-Цепочка миграций размещена в корневом каталоге `migrations/` (и синхронизирована с `backend/src/main/resources/db/migration/` для сборки Spring Boot), а конфигурация зафиксирована в корневом файле `flyway.conf`:
+Единый источник истины для цепочки миграций размещён в каталоге `backend/src/main/resources/db/migration/` (используется одновременно Spring Boot при запуске, `flyway-maven-plugin` и корневым файлом `flyway.conf`):
 1. `V001__create_tables.sql` — создание таблиц и типов данных;
 2. `V002__add_constraints.sql` — первичные/внешние ключи (`RESTRICT`/`CASCADE`/`SET NULL`), `UNIQUE` и `CHECK`;
-3. `V003__seed_data.sql` — идемпотентное наполнение тестовыми данными;
-4. `V004__add_indexes_and_comments.sql` — целевые индексы и метаданные `COMMENT ON`.
+3. `V004__add_indexes_and_comments.sql` — целевые индексы и метаданные `COMMENT ON` (демо-сиды `V003` изолированы в `backend/src/main/resources/db/seed/` для `dev`-профиля);
+4. `V005__version_and_idempotency.sql` — колонка оптимистичной блокировки `version` и таблица идемпотентности `idempotency_keys`.
 
 ## Последствия
 
 ### Положительные:
-- Полная воспроизводимость схемы и тестовых данных на любой пустой базе PostgreSQL одной командой (`./backend/mvnw -f backend/pom.xml flyway:migrate`).
+- Полная воспроизводимость схемы на любой пустой базе PostgreSQL одной командой (`./backend/mvnw -f backend/pom.xml flyway:migrate`).
 - Автоматическая проверка соответствия JPA-сущностей схеме БД при старте приложения (`spring.jpa.hibernate.ddl-auto=validate`).
 - Защита от несанкционированной правки уже применённых миграций за счёт контрольных сумм в `flyway_schema_history`.
 
