@@ -60,10 +60,8 @@ const ALLOWED_ATTACHMENT_TYPES = new Set([
 ]);
 const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
 
-function getAttachmentDownloadUrl(attachment: Attachment): string {
-  return (
-    attachment.url || `/requests/${attachment.request_id}/attachments/${attachment.id}/download`
-  );
+function buildAttachmentDownloadUrl(requestId: string, attachmentId: string): string {
+  return `/requests/${encodeURIComponent(requestId)}/attachments/${encodeURIComponent(attachmentId)}/download`;
 }
 
 function formatFileSize(bytes: number): string {
@@ -83,12 +81,13 @@ function triggerBlobDownload(blob: Blob, fileName: string) {
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
-function AttachmentCard({ attachment }: { attachment: Attachment }) {
+function AttachmentCard({ attachment, requestId }: { attachment: Attachment; requestId: string }) {
   const isImage = attachment.file_type.startsWith("image/");
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(isImage);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
+  const downloadUrl = buildAttachmentDownloadUrl(requestId, attachment.id);
 
   useEffect(() => {
     if (!isImage) return;
@@ -98,7 +97,7 @@ function AttachmentCard({ attachment }: { attachment: Attachment }) {
     setDownloadError("");
 
     filesApi
-      .download(getAttachmentDownloadUrl(attachment), controller.signal)
+      .download(downloadUrl, controller.signal)
       .then((blob) => {
         if (controller.signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
@@ -120,13 +119,13 @@ function AttachmentCard({ attachment }: { attachment: Attachment }) {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [attachment, isImage]);
+  }, [attachment.id, downloadUrl, isImage]);
 
   const handleDownload = async () => {
     setDownloading(true);
     setDownloadError("");
     try {
-      const blob = await filesApi.download(getAttachmentDownloadUrl(attachment));
+      const blob = await filesApi.download(downloadUrl);
       const safeFileName = sanitizeDownloadFilename(attachment.file_name, attachment.file_type);
       triggerBlobDownload(blob, safeFileName);
     } catch (error) {
@@ -235,6 +234,7 @@ export default function RequestDetailPage() {
   const [internalNotes, setInternalNotes] = useState("");
   const [notesSaving, setNotesSaving] = useState(false);
   const [notesError, setNotesError] = useState("");
+  const [notesConflict, setNotesConflict] = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [uploadError, setUploadError] = useState("");
@@ -256,6 +256,7 @@ export default function RequestDetailPage() {
         setAuditLog(requestData.audit_logs ?? []);
         setAttachments(requestData.attachments ?? []);
         setInternalNotes(requestData.internal_notes ?? "");
+        setNotesConflict(false);
       } catch (error: unknown) {
         if (!options.silent) {
           setRequest(null);
@@ -409,6 +410,7 @@ export default function RequestDetailPage() {
   const handleSaveInternalNotes = async () => {
     if (!isStaff || !request || request.status === "done") return;
     setNotesError("");
+    setNotesConflict(false);
     setNotesSaved(false);
     setNotesSaving(true);
     try {
@@ -423,7 +425,7 @@ export default function RequestDetailPage() {
       const classified = classifyApiError(error, "Не удалось сохранить внутренние заметки");
       setNotesError(classified.message);
       if (classified.status === 409) {
-        void loadData({ silent: true });
+        setNotesConflict(true);
       }
     } finally {
       setNotesSaving(false);
@@ -685,9 +687,19 @@ export default function RequestDetailPage() {
                     {notesError && (
                       <div
                         role="alert"
-                        className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
                       >
-                        {notesError}
+                        <span>{notesError}</span>
+                        {notesConflict && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void loadData({ silent: true })}
+                          >
+                            Обновить данные
+                          </Button>
+                        )}
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-2">
@@ -759,7 +771,11 @@ export default function RequestDetailPage() {
               ) : (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
                   {attachments.map((attachment) => (
-                    <AttachmentCard key={attachment.id} attachment={attachment} />
+                    <AttachmentCard
+                      key={attachment.id}
+                      attachment={attachment}
+                      requestId={request.id}
+                    />
                   ))}
                 </div>
               )}

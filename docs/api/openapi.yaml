@@ -142,19 +142,50 @@ paths:
   /auth/logout:
     post:
       tags: [Auth]
-      summary: Выход из системы с мгновенным отзывом сессии (`token_version`)
-      description: Увеличивает `users.token_version` (инвалидируя все прежние cookies пользователя) и очищает `stankevich_session` и `XSRF-TOKEN`.
+      summary: Выход из системы с очисткой cookies и отзывом сессии (`token_version`)
+      description: >-
+        Доступен без действующей сессии (`permitAll()`): всегда очищает session/CSRF cookies.
+        Если пользователь аутентифицирован, проверяется подписанный `X-XSRF-TOKEN` и увеличивается `users.token_version`.
       operationId: logoutUser
+      security: []
+      responses:
+        '204':
+          description: Cookies очищены; при активной сессии отозван `token_version`
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/change-password:
+    post:
+      tags: [Auth]
+      summary: Смена собственного пароля (с отзывом старых сессий и перевыпуском cookie)
+      description: >-
+        Проверяет `current_password` (`401` при несовпадении), применяет политику `@StrongPassword` (>=12 символов, <=72 байт UTF-8,
+        минимум 3 класса символов), обновляет BCrypt(12)-хеш, увеличивает `token_version` и устанавливает свежие cookies.
+      operationId: changePassword
       security:
         - cookieAuth: []
           csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
       responses:
         '204':
-          description: Сессия отозвана, cookies очищены
+          description: Пароль изменён, cookies обновлены
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1061,8 +1092,81 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users/{id}/reset-password:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор пользователя (UUID)
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Users]
+      summary: Сброс пароля пользователя (только для менеджера)
+      description: Применяет `@StrongPassword`, обновляет BCrypt(12)-хеш, увеличивает `token_version` и записывает `password_reset` в `user_audit_logs`.
+      operationId: resetUserPassword
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordPayload'
+      responses:
+        '204':
+          description: Пароль сброшен, прежние сессии пользователя отозваны
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users/audit:
+    get:
+      tags: [Users]
+      summary: Журнал аудита операций с пользователями (только для менеджера)
+      operationId: listUserAuditLogs
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Максимальное число записей (1..200)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Журнал аудита пользователей
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserAuditLogDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1095,12 +1199,16 @@ components:
       type: apiKey
       in: cookie
       name: stankevich_session
-      description: HttpOnly; SameSite=Strict cookie с JWT-сессией (заголовок Authorization не поддерживается)
+      description: >-
+        HttpOnly; SameSite=Strict cookie с JWT-сессией (заголовок Authorization не поддерживается).
+        В HTTPS/production (`JWT_COOKIE_SECURE=true`) используется префикс `__Host-`: `__Host-stankevich_session` (`Path=/; Secure`).
     csrfToken:
       type: apiKey
       in: header
       name: X-XSRF-TOKEN
-      description: Double-submit CSRF-токен, совпадающий со значением cookie `XSRF-TOKEN` (обязателен для POST/PUT/PATCH/DELETE)
+      description: >-
+        HMAC-подписанный double-submit CSRF-токен, совпадающий со значением cookie `XSRF-TOKEN`
+        (в HTTPS/production при `JWT_COOKIE_SECURE=true` — `__Host-XSRF-TOKEN`). Обязателен для POST/PUT/PATCH/DELETE.
 
   responses:
     BadRequest:
@@ -1149,6 +1257,12 @@ components:
             detail: Request not found
     MethodNotAllowed:
       description: HTTP-метод не поддерживается для данного ресурса (405 Method Not Allowed)
+      headers:
+        Allow:
+          description: Список поддерживаемых HTTP-методов для ресурса
+          schema:
+            type: string
+            example: GET, POST
       content:
         application/problem+json:
           schema:
@@ -1288,6 +1402,11 @@ components:
           $ref: '#/components/schemas/Role'
         is_active:
           type: boolean
+        version:
+          type: integer
+          format: int64
+          nullable: true
+          description: Версия записи пользователя для оптимистичной блокировки
         created_at:
           type: string
           format: date-time
@@ -1313,9 +1432,9 @@ components:
           maxLength: 255
         password:
           type: string
-          minLength: 6
+          minLength: 12
           maxLength: 72
-          description: Пароль (не более 72 байт в кодировке UTF-8 для BCrypt)
+          description: Сильный пароль (от 12 символов, до 72 байт UTF-8, минимум 3 класса символов, без пробелов по краям)
         full_name:
           type: string
           maxLength: 150
@@ -1339,11 +1458,65 @@ components:
           type: string
           maxLength: 72
           description: Пароль (не более 72 байт в кодировке UTF-8)
-          example: password123
+          example: Stankevich2026!
+
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          maxLength: 72
+        new_password:
+          type: string
+          minLength: 12
+          maxLength: 72
+          description: Новый сильный пароль (от 12 символов, до 72 байт UTF-8, минимум 3 класса символов)
+
+    ResetPasswordPayload:
+      type: object
+      required: [new_password]
+      properties:
+        new_password:
+          type: string
+          minLength: 12
+          maxLength: 72
+          description: Новый сильный пароль (от 12 символов, до 72 байт UTF-8, минимум 3 класса символов)
+
+    UserAuditLogDto:
+      type: object
+      required: [id, target_user_id, performed_by_name, action, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        target_user_id:
+          type: string
+          format: uuid
+        target_user_email:
+          type: string
+          nullable: true
+        performed_by_id:
+          type: string
+          format: uuid
+          nullable: true
+        performed_by_name:
+          type: string
+        action:
+          type: string
+        old_value:
+          type: string
+          nullable: true
+        new_value:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
 
     AuthResponse:
       type: object
-      description: Ответ аутентификации (JWT-сессия передаётся строго через HttpOnly cookie `stankevich_session`, а не в JSON)
+      description: Ответ аутентификации (JWT-сессия передаётся строго через HttpOnly cookie `__Host-stankevich_session` / `stankevich_session`, а не в JSON)
       required: [user]
       properties:
         user:
@@ -1359,9 +1532,9 @@ components:
           maxLength: 255
         password:
           type: string
-          minLength: 6
+          minLength: 12
           maxLength: 72
-          description: Пароль (не более 72 байт в кодировке UTF-8 для BCrypt)
+          description: Сильный пароль (от 12 символов, до 72 байт UTF-8, минимум 3 класса символов)
         full_name:
           type: string
           maxLength: 150
@@ -1390,6 +1563,11 @@ components:
           $ref: '#/components/schemas/Role'
         is_active:
           type: boolean
+        version:
+          type: integer
+          format: int64
+          nullable: true
+          description: Опциональная версия пользователя для оптимистичной блокировки (`409 Conflict` при несовпадении)
 
     CreateRequestPayload:
       type: object
@@ -1760,7 +1938,7 @@ components:
 
     PeriodReportDto:
       type: object
-      required: [from, to, total, by_status, by_technician, requests]
+      required: [from, to, total, truncated, returned_count, by_status, by_technician, requests]
       properties:
         from:
           type: string
@@ -1771,6 +1949,13 @@ components:
         total:
           type: integer
           format: int64
+          description: Общее число заявок за весь период (без ограничения в 1000 строк)
+        truncated:
+          type: boolean
+          description: "`true`, если массив `requests` ограничен первыми `returned_count` записями"
+        returned_count:
+          type: integer
+          description: Фактическое число заявок в массиве `requests` (не более 1000)
         by_status:
           $ref: '#/components/schemas/StatusStatsDto'
         by_technician:

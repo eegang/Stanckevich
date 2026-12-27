@@ -50,7 +50,7 @@ public class CommentService {
                         .findWithRelationsById(requestId)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        accessPolicy.checkCanView(currentUser, request);
+        accessPolicy.checkCanViewOrNotFound(currentUser, request);
 
         List<Comment> comments =
                 currentUser.role() == Role.CLIENT
@@ -69,7 +69,7 @@ public class CommentService {
                         .findWithRelationsById(requestId)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        accessPolicy.checkCanView(currentUser, request);
+        accessPolicy.checkCanViewOrNotFound(currentUser, request);
 
         if (request.getStatus() == RequestStatus.DONE) {
             throw new ApiException(

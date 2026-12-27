@@ -24,7 +24,7 @@ public class OpenApiConfig {
                                 .description(
                                         "REST API информационной системы учёта и ремонта "
                                                 + "станочного оборудования «Stankevich»")
-                                .version("0.2.0"))
+                                .version("1.1.0"))
                 .addSecurityItem(
                         new SecurityRequirement()
                                 .addList(COOKIE_AUTH_SCHEME)
@@ -39,8 +39,11 @@ public class OpenApiConfig {
                                                 .in(SecurityScheme.In.COOKIE)
                                                 .description(
                                                         "HttpOnly; SameSite=Strict cookie с"
-                                                                + " JWT-сессией (заголовок"
-                                                                + " Authorization не"
+                                                                + " JWT-сессией (в HTTPS/prod при"
+                                                                + " JWT_COOKIE_SECURE=true"
+                                                                + " используется префикс __Host-:"
+                                                                + " __Host-stankevich_session;"
+                                                                + " заголовок Authorization не"
                                                                 + " поддерживается)"))
                                 .addSecuritySchemes(
                                         CSRF_TOKEN_SCHEME,
@@ -50,8 +53,10 @@ public class OpenApiConfig {
                                                 .in(SecurityScheme.In.HEADER)
                                                 .description(
                                                         "Double-submit CSRF-токен, совпадающий со"
-                                                                + " значением cookie XSRF-TOKEN"
-                                                                + " (обязателен для"
-                                                                + " POST/PUT/PATCH/DELETE)")));
+                                                                + " значением cookie XSRF-TOKEN (в"
+                                                                + " HTTPS/prod при"
+                                                                + " JWT_COOKIE_SECURE=true:"
+                                                                + " __Host-XSRF-TOKEN; обязателен"
+                                                                + " для POST/PUT/PATCH/DELETE)")));
     }
 }

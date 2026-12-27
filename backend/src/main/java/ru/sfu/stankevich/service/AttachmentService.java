@@ -1,28 +1,43 @@
 package ru.sfu.stankevich.service;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import ru.sfu.stankevich.config.AppProperties;
 import ru.sfu.stankevich.domain.Attachment;
@@ -44,12 +59,19 @@ public class AttachmentService {
 
     public static final long MAX_FILE_SIZE_BYTES = 10L * 1024 * 1024;
     public static final int MAX_ATTACHMENTS_PER_REQUEST = 10;
+    public static final int MAX_IMAGE_DIMENSION = 8000;
+    public static final long MAX_IMAGE_PIXELS = 40_000_000L;
 
     private static final Logger LOG = LoggerFactory.getLogger(AttachmentService.class);
     private static final int MAX_FILENAME_LENGTH = 255;
-    private static final int MAGIC_HEADER_LENGTH = 12;
+    private static final int MAGIC_HEADER_LENGTH = 16;
     private static final int IO_BUFFER_SIZE = 8192;
+    private static final int PDF_TAIL_WINDOW_BYTES = 1024;
     private static final String UPLOAD_URL_PREFIX = "/uploads/";
+
+    private static final Pattern DISALLOWED_PDF_TOKEN_PATTERN =
+            Pattern.compile(
+                    "/(JavaScript|JS|Launch|OpenAction|AA|EmbeddedFile)(?=[\\s/<>\\[\\]()%{}]|$)");
 
     private static final Set<String> ALLOWED_CONTENT_TYPES =
             Set.of("image/jpeg", "image/png", "image/webp", "application/pdf");
@@ -68,7 +90,9 @@ public class AttachmentService {
     private final UserRepository userRepository;
     private final AccessPolicy accessPolicy;
     private final AuditService auditService;
+    private final TransactionTemplate transactionTemplate;
 
+    @Autowired
     public AttachmentService(
             AppProperties properties,
             AttachmentRepository attachmentRepository,
@@ -76,7 +100,8 @@ public class AttachmentService {
             RepairRequestRepository requestRepository,
             UserRepository userRepository,
             AccessPolicy accessPolicy,
-            AuditService auditService) {
+            AuditService auditService,
+            PlatformTransactionManager transactionManager) {
         this.uploadDir =
                 Paths.get(properties.getStorage().getUploadDir()).toAbsolutePath().normalize();
         this.attachmentRepository = attachmentRepository;
@@ -85,31 +110,29 @@ public class AttachmentService {
         this.userRepository = userRepository;
         this.accessPolicy = accessPolicy;
         this.auditService = auditService;
+        this.transactionTemplate =
+                transactionManager != null ? new TransactionTemplate(transactionManager) : null;
     }
 
     public record DownloadedAttachment(
             Resource resource, String fileName, String contentType, long contentLength) {}
 
-    @Transactional
+    /**
+     * H-1: Performs all disk I/O, magic-byte validation, image re-encoding, and PDF inspection
+     * OUTSIDE any database transaction so HikariCP connections and {@code FOR UPDATE} row locks are
+     * held only for the final atomic metadata commit.
+     */
     public AttachmentDto upload(UUID requestId, MultipartFile file, UserPrincipal currentUser) {
-        RepairRequest request =
+        // Fast pre-check without holding a DB lock during disk I/O.
+        RepairRequest preview =
                 requestRepository
-                        .findByIdForUpdate(requestId)
+                        .findWithRelationsById(requestId)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        accessPolicy.checkCanView(currentUser, request);
-
-        if (request.getStatus() == RequestStatus.DONE) {
+        accessPolicy.checkCanViewOrNotFound(currentUser, preview);
+        if (preview.getStatus() == RequestStatus.DONE) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST, "Cannot upload attachments to a completed request");
-        }
-        if (attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(requestId).size()
-                >= MAX_ATTACHMENTS_PER_REQUEST) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    "Maximum number of attachments per request ("
-                            + MAX_ATTACHMENTS_PER_REQUEST
-                            + ") exceeded");
         }
 
         if (file == null || file.isEmpty()) {
@@ -120,12 +143,8 @@ public class AttachmentService {
                     HttpStatus.PAYLOAD_TOO_LARGE, "File size exceeds maximum limit of 10MB");
         }
 
-        String contentType = file.getContentType();
-        if (contentType == null) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported file type");
-        }
-        String normalizedMime = contentType.toLowerCase(Locale.ROOT).trim();
-        if (!ALLOWED_CONTENT_TYPES.contains(normalizedMime)) {
+        String normalizedMime = normalizeMimeType(file.getContentType());
+        if (normalizedMime == null || !ALLOWED_CONTENT_TYPES.contains(normalizedMime)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported file type");
         }
 
@@ -141,7 +160,88 @@ public class AttachmentService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid file path");
         }
 
-        long writtenBytes = validateAndStoreFile(file, normalizedMime, target);
+        Path tempRaw = null;
+        Path tempClean = null;
+        try {
+            Files.createDirectories(uploadDir);
+            tempRaw = Files.createTempFile(uploadDir, ".upload-raw-", ".tmp");
+            long rawBytes = writeValidatedRawStream(file, normalizedMime, tempRaw);
+
+            long finalBytes;
+            if ("image/jpeg".equals(normalizedMime) || "image/png".equals(normalizedMime)) {
+                tempClean = Files.createTempFile(uploadDir, ".upload-clean-", ".tmp");
+                finalBytes = reencodeImage(tempRaw, tempClean, normalizedMime);
+            } else if ("image/webp".equals(normalizedMime)) {
+                validateWebpContainer(tempRaw, rawBytes);
+                tempClean = tempRaw;
+                tempRaw = null;
+                finalBytes = rawBytes;
+            } else {
+                validatePdfContent(tempRaw, rawBytes);
+                tempClean = tempRaw;
+                tempRaw = null;
+                finalBytes = rawBytes;
+            }
+
+            if (finalBytes <= 0 || finalBytes > MAX_FILE_SIZE_BYTES) {
+                throw new ApiException(
+                        HttpStatus.PAYLOAD_TOO_LARGE, "File size exceeds maximum limit of 10MB");
+            }
+
+            final Path readyFile = tempClean;
+            final long storedSize = finalBytes;
+            AttachmentDto dto =
+                    inTransaction(
+                            () ->
+                                    commitAttachmentMetadata(
+                                            requestId,
+                                            currentUser,
+                                            sanitizedFileName,
+                                            normalizedMime,
+                                            storedSize,
+                                            uniqueFilename,
+                                            readyFile,
+                                            target));
+            tempClean = null;
+            return dto;
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to store uploaded file", ex);
+        } finally {
+            deleteQuietly(tempRaw);
+            deleteQuietly(tempClean);
+        }
+    }
+
+    private AttachmentDto commitAttachmentMetadata(
+            UUID requestId,
+            UserPrincipal currentUser,
+            String sanitizedFileName,
+            String normalizedMime,
+            long writtenBytes,
+            String uniqueFilename,
+            Path readyFile,
+            Path target) {
+        RepairRequest request =
+                requestRepository
+                        .findByIdForUpdate(requestId)
+                        .orElseThrow(
+                                () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+        accessPolicy.checkCanViewOrNotFound(currentUser, request);
+
+        if (request.getStatus() == RequestStatus.DONE) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "Cannot upload attachments to a completed request");
+        }
+        if (attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(requestId).size()
+                >= MAX_ATTACHMENTS_PER_REQUEST) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Maximum number of attachments per request ("
+                            + MAX_ATTACHMENTS_PER_REQUEST
+                            + ") exceeded");
+        }
+
+        moveAtomically(readyFile, target);
         registerRollbackCleanup(target);
 
         try {
@@ -174,6 +274,31 @@ public class AttachmentService {
         }
     }
 
+    private AttachmentDto inTransaction(java.util.function.Supplier<AttachmentDto> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
+    private static void moveAtomically(Path source, Path target) {
+        try {
+            Files.move(
+                    source,
+                    target,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException ex) {
+            try {
+                Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException moveEx) {
+                throw new IllegalStateException("Failed to move uploaded file", moveEx);
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to move uploaded file", ex);
+        }
+    }
+
     @Transactional(readOnly = true)
     public DownloadedAttachment loadAttachmentFile(
             UUID requestId, UUID attachmentId, UserPrincipal currentUser) {
@@ -182,7 +307,7 @@ public class AttachmentService {
                         .findWithRelationsById(requestId)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        accessPolicy.checkCanView(currentUser, request);
+        accessPolicy.checkCanViewOrNotFound(currentUser, request);
 
         Attachment attachment =
                 attachmentRepository
@@ -207,22 +332,33 @@ public class AttachmentService {
                                 () ->
                                         new ApiException(
                                                 HttpStatus.NOT_FOUND, "Attachment file not found"));
-        if (!Files.isRegularFile(filePath) || !Files.isReadable(filePath)) {
+        // H-2: Never follow symlinks when serving stored attachments.
+        if (!Files.isRegularFile(filePath, LinkOption.NOFOLLOW_LINKS)
+                || Files.isSymbolicLink(filePath)
+                || !Files.isReadable(filePath)) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Attachment file not found");
         }
 
         long contentLength;
         try {
-            contentLength = Files.size(filePath);
+            // Resolve ancestor OS symlinks (e.g. macOS /var -> /private/var) consistently for
+            // both paths while ensuring the file itself is a direct regular child of uploadDir.
+            Path realUploadDir = uploadDir.toRealPath();
+            Path realFile = filePath.toRealPath();
+            if (!realFile.startsWith(realUploadDir)
+                    || !realUploadDir.equals(realFile.getParent())) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "Attachment file not found");
+            }
+            contentLength = Files.size(realFile);
+            String safeFileName =
+                    sanitizeFileName(
+                            attachment.getFileName(),
+                            EXTENSION_BY_MIME.getOrDefault(contentType, ""));
+            return new DownloadedAttachment(
+                    new FileSystemResource(realFile), safeFileName, contentType, contentLength);
         } catch (IOException ex) {
             throw new IllegalStateException("Failed to read attachment file metadata", ex);
         }
-
-        String safeFileName =
-                sanitizeFileName(
-                        attachment.getFileName(), EXTENSION_BY_MIME.getOrDefault(contentType, ""));
-        return new DownloadedAttachment(
-                new FileSystemResource(filePath), safeFileName, contentType, contentLength);
     }
 
     public void deleteFilesForRequest(UUID requestId) {
@@ -268,7 +404,7 @@ public class AttachmentService {
                         .findWithRelationsById(requestId)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        accessPolicy.checkCanView(currentUser, request);
+        accessPolicy.checkCanViewOrNotFound(currentUser, request);
 
         return attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(requestId).stream()
                 .map(AttachmentDto::from)
@@ -282,7 +418,7 @@ public class AttachmentService {
                         .findWithRelationsById(requestId)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        accessPolicy.checkCanView(currentUser, request);
+        accessPolicy.checkCanViewOrNotFound(currentUser, request);
 
         if (currentUser.role() == Role.CLIENT) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Access denied");
@@ -293,8 +429,18 @@ public class AttachmentService {
                 .toList();
     }
 
-    private long validateAndStoreFile(MultipartFile file, String normalizedMime, Path target) {
-        boolean fileCreated = false;
+    static String normalizeMimeType(String rawContentType) {
+        if (rawContentType == null) {
+            return null;
+        }
+        int semicolon = rawContentType.indexOf(';');
+        String base = semicolon >= 0 ? rawContentType.substring(0, semicolon) : rawContentType;
+        String normalized = base.trim().toLowerCase(Locale.ROOT);
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    private long writeValidatedRawStream(MultipartFile file, String normalizedMime, Path target)
+            throws IOException {
         try (InputStream inputStream = file.getInputStream()) {
             byte[] header = new byte[MAGIC_HEADER_LENGTH];
             int headerLen = readUpTo(inputStream, header);
@@ -306,12 +452,12 @@ public class AttachmentService {
                         HttpStatus.BAD_REQUEST, "File content does not match declared file type");
             }
 
-            Files.createDirectories(uploadDir);
             long totalWritten = 0;
             try (OutputStream outputStream =
                     Files.newOutputStream(
-                            target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-                fileCreated = true;
+                            target,
+                            StandardOpenOption.WRITE,
+                            StandardOpenOption.TRUNCATE_EXISTING)) {
                 outputStream.write(header, 0, headerLen);
                 totalWritten += headerLen;
 
@@ -328,17 +474,140 @@ public class AttachmentService {
                 }
             }
             return totalWritten;
-        } catch (ApiException ex) {
-            if (fileCreated) {
-                deleteQuietly(target);
-            }
-            throw ex;
-        } catch (IOException ex) {
-            if (fileCreated) {
-                deleteQuietly(target);
-            }
-            throw new IllegalStateException("Failed to store uploaded file", ex);
         }
+    }
+
+    private long reencodeImage(Path rawPath, Path cleanPath, String normalizedMime)
+            throws IOException {
+        String formatName = "image/jpeg".equals(normalizedMime) ? "jpg" : "png";
+        BufferedImage decoded;
+        try (ImageInputStream iis = ImageIO.createImageInputStream(rawPath.toFile())) {
+            if (iis == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid image file");
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
+            if (!readers.hasNext()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid image file");
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(iis, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                validateImageDimensions(width, height);
+                decoded = reader.read(0);
+            } catch (IOException | RuntimeException ex) {
+                if (ex instanceof ApiException apiEx) {
+                    throw apiEx;
+                }
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid or corrupted image file");
+            } finally {
+                reader.dispose();
+            }
+        }
+
+        if (decoded == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid or corrupted image file");
+        }
+
+        BufferedImage output = decoded;
+        if ("jpg".equals(formatName) && decoded.getType() != BufferedImage.TYPE_INT_RGB) {
+            output =
+                    new BufferedImage(
+                            decoded.getWidth(), decoded.getHeight(), BufferedImage.TYPE_INT_RGB);
+            Graphics2D graphics = output.createGraphics();
+            try {
+                graphics.setColor(Color.WHITE);
+                graphics.fillRect(0, 0, output.getWidth(), output.getHeight());
+                graphics.drawImage(decoded, 0, 0, null);
+            } finally {
+                graphics.dispose();
+            }
+        }
+
+        try (OutputStream out =
+                Files.newOutputStream(
+                        cleanPath,
+                        StandardOpenOption.WRITE,
+                        StandardOpenOption.TRUNCATE_EXISTING)) {
+            if (!ImageIO.write(output, formatName, out)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported image encoding");
+            }
+        }
+        return Files.size(cleanPath);
+    }
+
+    private static void validateImageDimensions(int width, int height) {
+        if (width <= 0 || height <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid image dimensions");
+        }
+        if (width > MAX_IMAGE_DIMENSION
+                || height > MAX_IMAGE_DIMENSION
+                || ((long) width * height) > MAX_IMAGE_PIXELS) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Image dimensions exceed allowed limit");
+        }
+    }
+
+    static void validateWebpContainer(Path rawPath, long fileSize) throws IOException {
+        if (fileSize < 16) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid WEBP image file");
+        }
+        byte[] header = new byte[Math.min(32, (int) fileSize)];
+        try (InputStream in = Files.newInputStream(rawPath)) {
+            int read = readUpTo(in, header);
+            if (read < 16 || !matchesMagicBytes(header, read, "image/webp")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid WEBP image file");
+            }
+            long riffSize = readLittleEndianUInt32(header, 4);
+            if (riffSize + 8L != fileSize) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST, "Corrupted or polyglot WEBP image file");
+            }
+            String chunk = new String(header, 12, 4, StandardCharsets.US_ASCII);
+            if (!"VP8 ".equals(chunk) && !"VP8L".equals(chunk) && !"VP8X".equals(chunk)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid WEBP image chunk");
+            }
+            if ("VP8X".equals(chunk) && read >= 30) {
+                int width = readLittleEndianUInt24(header, 24) + 1;
+                int height = readLittleEndianUInt24(header, 27) + 1;
+                validateImageDimensions(width, height);
+            }
+        }
+    }
+
+    static void validatePdfContent(Path rawPath, long fileSize) throws IOException {
+        if (fileSize < 10) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid PDF file");
+        }
+        byte[] bytes = Files.readAllBytes(rawPath);
+        if (!matchesMagicBytes(bytes, bytes.length, "application/pdf")) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "File content does not match declared file type");
+        }
+        int tailStart = Math.max(0, bytes.length - PDF_TAIL_WINDOW_BYTES);
+        String tail =
+                new String(bytes, tailStart, bytes.length - tailStart, StandardCharsets.ISO_8859_1);
+        if (!tail.contains("%%EOF")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid or truncated PDF file");
+        }
+        String text = new String(bytes, StandardCharsets.ISO_8859_1);
+        if (DISALLOWED_PDF_TOKEN_PATTERN.matcher(text).find()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "PDF contains disallowed active content");
+        }
+    }
+
+    private static long readLittleEndianUInt32(byte[] data, int offset) {
+        return (data[offset] & 0xFFL)
+                | ((data[offset + 1] & 0xFFL) << 8)
+                | ((data[offset + 2] & 0xFFL) << 16)
+                | ((data[offset + 3] & 0xFFL) << 24);
+    }
+
+    private static int readLittleEndianUInt24(byte[] data, int offset) {
+        return (data[offset] & 0xFF)
+                | ((data[offset + 1] & 0xFF) << 8)
+                | ((data[offset + 2] & 0xFF) << 16);
     }
 
     private static int readUpTo(InputStream inputStream, byte[] buffer) throws IOException {
@@ -477,6 +746,9 @@ public class AttachmentService {
     }
 
     private void deleteQuietly(Path path) {
+        if (path == null) {
+            return;
+        }
         try {
             Files.deleteIfExists(path);
         } catch (IOException ex) {

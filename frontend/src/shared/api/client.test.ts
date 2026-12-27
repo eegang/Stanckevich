@@ -4,6 +4,7 @@ import api, {
   attachCsrfHeader,
   captureSessionEpoch,
   getCookieValue,
+  getXsrfCookieToken,
   handleApiResponseError,
   isAuthEndpoint,
   isMutatingMethod,
@@ -52,7 +53,11 @@ describe("API client cookie-only auth, CSRF, and 401/403 handling", () => {
     Object.defineProperty(window, "location", {
       configurable: true,
       writable: true,
-      value: { pathname: "/manager/dashboard", href: "http://localhost/manager/dashboard" },
+      value: {
+        pathname: "/manager/dashboard",
+        search: "",
+        href: "http://localhost/manager/dashboard",
+      },
     });
   });
 
@@ -93,6 +98,12 @@ describe("API client cookie-only auth, CSRF, and 401/403 handling", () => {
     expect(getCookieValue("XSRF-TOKEN", "foo=1; XSRF-TOKEN=abc%20123; bar=2")).toBe("abc 123");
     expect(getCookieValue("XSRF-TOKEN", "foo=1")).toBeNull();
     expect(getCookieValue("XSRF-TOKEN", "")).toBeNull();
+
+    expect(getXsrfCookieToken("XSRF-TOKEN=legacy; __Host-XSRF-TOKEN=host-signed-token")).toBe(
+      "host-signed-token"
+    );
+    expect(getXsrfCookieToken("XSRF-TOKEN=legacy-only")).toBe("legacy-only");
+    expect(getXsrfCookieToken("")).toBeNull();
   });
 
   it("attaches X-XSRF-TOKEN header on mutating methods without Authorization Bearer", () => {
@@ -157,11 +168,14 @@ describe("API client cookie-only auth, CSRF, and 401/403 handling", () => {
     expect(window.location.href).toBe("http://localhost/login");
   });
 
-  it("logs out and redirects to /login on 401 from protected endpoints", async () => {
+  it("logs out and redirects to /login?callbackUrl=... on 401 from protected endpoints", async () => {
+    window.location.search = "?tab=comments";
     const err = makeAxiosError(401, "/requests");
     await expect(handleApiResponseError(err)).rejects.toBe(err);
     expect(useAuth.getState().isAuthenticated).toBe(false);
-    expect(window.location.href).toBe("/login");
+    expect(window.location.href).toBe(
+      `/login?callbackUrl=${encodeURIComponent("/manager/dashboard?tab=comments")}`
+    );
   });
 
   it("triggers non-looping /auth/me recheck on 403 and updates demoted role", async () => {

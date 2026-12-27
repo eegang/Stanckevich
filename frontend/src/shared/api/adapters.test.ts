@@ -58,6 +58,18 @@ describe("API Adapters", () => {
     await expect(auth.logout()).resolves.toBeUndefined();
     expect(http.post).toHaveBeenCalledWith("/auth/logout");
 
+    http.post.mockResolvedValueOnce(undefined);
+    await expect(
+      auth.changePassword({
+        current_password: "OldPassword1!",
+        new_password: "NewPassword2!",
+      })
+    ).resolves.toBeUndefined();
+    expect(http.post).toHaveBeenCalledWith("/auth/change-password", {
+      current_password: "OldPassword1!",
+      new_password: "NewPassword2!",
+    });
+
     await expect(auth.getMe()).rejects.toThrow("401");
   });
 
@@ -126,18 +138,32 @@ describe("API Adapters", () => {
       full_name: "Техник",
       role: "technician",
     });
-    await users.update("u1", { is_active: false, role: "client" });
+    await users.update("u1", { is_active: false, role: "client", version: 2 });
+    await users.resetPassword("u1", { new_password: "NewPassword2!" });
+    await users.getAuditLogs(25);
     expect(http.post).toHaveBeenCalledWith("/users", {
       email: "tech@test.com",
       password: "secret",
       full_name: "Техник",
       role: "technician",
     });
-    expect(http.patch).toHaveBeenCalledWith("/users/u1", { is_active: false, role: "client" });
+    expect(http.patch).toHaveBeenCalledWith("/users/u1", {
+      is_active: false,
+      role: "client",
+      version: 2,
+    });
+    expect(http.post).toHaveBeenCalledWith("/users/u1/reset-password", {
+      new_password: "NewPassword2!",
+    });
+    expect(http.get).toHaveBeenCalledWith("/users/audit", { params: { limit: 25 } });
 
     const notifications = new NotificationsApiAdapter(http);
-    await notifications.getAll();
-    await notifications.getUnreadCount();
+    await notifications.getAll(controller.signal);
+    await notifications.getUnreadCount(controller.signal);
+    expect(http.get).toHaveBeenCalledWith("/notifications", { signal: controller.signal });
+    expect(http.get).toHaveBeenCalledWith("/notifications/unread-count", {
+      signal: controller.signal,
+    });
     await notifications.markRead("n1");
     await notifications.markAllRead();
 

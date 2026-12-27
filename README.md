@@ -29,7 +29,7 @@
   ```bash
   docker compose up -d --build
   ```
-  В Docker Compose порт backend `8080` закрыт снаружи (`expose: ["8080"]`) — весь трафик (SPA и REST API) проходит через Nginx на `http://localhost:5173`. За внешним TLS-терминатором Nginx сохраняет заголовок `X-Forwarded-Proto: https` (либо укажите `CORS_ALLOWED_ORIGINS=https://<prod-domain>` в `.env`), чтобы проверки same-origin CSRF проходили корректно. Проверка состояния сервиса: `GET http://localhost:5173/api/health` (`{"status":"ok","database":"connected"}`). Swagger UI отключён по умолчанию (включается только в `dev`-профиле или при `SPRINGDOC_ENABLED=true`).
+  В Docker Compose порт backend `8080` и PostgreSQL `5432` закрыты снаружи (`db_internal` — `internal: true`; для локального доступа с хоста используйте `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d`), а фронтенд по умолчанию привязан к `127.0.0.1:${FRONTEND_PORT:-5173}` (`FRONTEND_BIND_HOST`). За внешним TLS-терминатором доверенный прокси (`PROXY_TRUSTED=true`) сохраняет `X-Forwarded-Proto: https` и реальный клиентский IP через `real_ip_header X-Forwarded-For` (либо укажите `CORS_ALLOWED_ORIGINS=https://<prod-domain>` в `.env`). Проверка состояния сервиса: `GET http://localhost:5173/api/health` (`{"status":"ok","database":"connected"}`). Swagger UI отключён по умолчанию (включается только в `dev`-профиле или при `SPRINGDOC_ENABLED=true`).
 - **Backend (Spring Boot, локальный запуск в режиме разработки на Java 21):**
   ```bash
   npm run dev:backend
@@ -37,8 +37,8 @@
   SPRING_PROFILES_ACTIVE=dev ./backend/mvnw -f backend/pom.xml spring-boot:run
   ```
   Параметры подключения к PostgreSQL, JWT, rate limiting (`RATE_LIMIT_ENABLED`, `RATE_LIMIT_MAX_REQUESTS`, `RATE_LIMIT_WINDOW_SECONDS`) и бутстрапа менеджера задаются через переменные окружения (см. [`.env.example`](.env.example) и `backend/src/main/resources/application*.yml`).
-  - В профиле **`dev`** (`SPRING_PROFILES_ACTIVE=dev`) `DevSeedRunner` идемпотентно создаёт демо-пользователей (`client@test.com`, `manager@test.com`, `tech1@test.com`, `tech2@test.com`, `client2@test.com`, пароль `password123`) и демонстрационные заявки.
-  - В профиле **`prod`** (по умолчанию в Docker Compose) демо-аккаунты **не создаются**, а `JWT_SECRET` (минимум 32 байта) обязателен. Для первичной инициализации администратора задайте в `.env` переменные `BOOTSTRAP_MANAGER_EMAIL` и `BOOTSTRAP_MANAGER_PASSWORD` (`ProdBootstrapRunner` создаст первого активного `MANAGER`, если его ещё нет), после чего дальнейшее управление пользователями доступно через `POST /api/users`, `PATCH /api/users/{id}` и экран `/manager/users`.
+  - В профиле **`dev`** (`SPRING_PROFILES_ACTIVE=dev`) `DevSeedRunner` идемпотентно создаёт демо-пользователей (`client@test.com`, `manager@test.com`, `tech1@test.com`, `tech2@test.com`, `client2@test.com`, пароль `Stankevich2026!`) и демонстрационные заявки.
+  - В профиле **`prod`** (по умолчанию в Docker Compose) демо-аккаунты **не создаются**, а `JWT_SECRET` (минимум 32 байта) обязателен. Для первичной инициализации администратора задайте в `.env` переменные `BOOTSTRAP_MANAGER_EMAIL` и `BOOTSTRAP_MANAGER_PASSWORD` (`ProdBootstrapRunner` создаст первого активного `MANAGER`, если его ещё нет). Единая парольная политика (`@StrongPassword`): от **12 символов**, до **72 байт UTF-8**, верхний/нижний регистр и цифра, без пробелов по краям и словарных паролей. Управление пользователями, сброс пароля и просмотр журнала аудита доступны через `POST /api/users`, `PATCH /api/users/{id}`, `POST /api/users/{id}/reset-password`, `GET /api/users/audit` и экран `/manager/users`; смена собственного пароля — через `POST /api/auth/change-password`.
 - **Тесты Backend (JUnit 5 + Testcontainers / PostgreSQL):**
   ```bash
   ./backend/mvnw -f backend/pom.xml test -Dtest='*Test,!*IntegrationTest,!*ApplicationTests' jacoco:report
@@ -63,14 +63,14 @@
   ```bash
   npm run db:migrate          # накат миграций Flyway из backend/src/main/resources/db/migration/
   npm run db:info             # статус миграций (flyway_schema_history)
-  npm run db:backup:full      # полное резервное копирование БД (pg_dump -Fc) и volume uploads (UPLOADS_VOLUME)
+  npm run db:backup:full      # полное резервное копирование БД (pg_dump -Fc) и volume uploads (автоопределение, SSE AES256 / optional age)
   npm run db:restore:verify   # проверка восстановления БД и целостности архива вложений
   ```
 - **API, OpenAPI и тестирование контракта (Модуль 6):**
   - Базовый URL API (через Nginx в Docker Compose): `http://localhost:5173/api` (при локальном `npm run dev:backend` — `http://localhost:8080/api`)
   - Mock-сервер по спецификации (Prism): `http://localhost:4010` (`npm run api:mock`)
   - Интерактивная документация Swagger UI: [`docs/api/index.html`](docs/api/index.html)
-  - Аутентификация: **cookie-only JWT** (`stankevich_session` `HttpOnly; SameSite=Strict` + двойная CSRF-защита `XSRF-TOKEN` / `X-XSRF-TOKEN`, отзыв сессии через `POST /api/auth/logout` и `token_version`; `JWT_EXPIRATION_MINUTES=120`)
+  - Аутентификация: **cookie-only JWT** (`__Host-stankevich_session` в HTTPS prod / `stankevich_session` в HTTP dev, `HttpOnly; SameSite=Strict` + HMAC-подписанный `XSRF-TOKEN` / `X-XSRF-TOKEN`, отзыв сессии через `POST /api/auth/logout` и `token_version`; `JWT_EXPIRATION_MINUTES=120`)
   ```bash
   npm run api:lint            # валидация docs/api/openapi.yaml через Redocly CLI
   npm run api:mock            # запуск контрактной mock-заглушки Prism на :4010
@@ -80,7 +80,7 @@
   ```bash
   curl -s -c /tmp/cookies.txt -X POST http://localhost:5173/api/auth/login \
     -H "Content-Type: application/json" \
-    -d '{"email":"manager@test.com","password":"password123"}'
+    -d '{"email":"manager@test.com","password":"Stankevich2026!"}'
   curl -s -b /tmp/cookies.txt "http://localhost:5173/api/requests?page=1&limit=10"
   XSRF=$(awk '$6=="XSRF-TOKEN"{print $7}' /tmp/cookies.txt)
   curl -s -b /tmp/cookies.txt -X POST http://localhost:5173/api/auth/logout \
@@ -145,7 +145,7 @@
   - Frontend (Nginx / Vite dev): `http://localhost:5173` (`docker compose up -d --build` или `npm --prefix frontend run dev`)
   - Backend API (через Nginx proxy): `http://localhost:5173/api` (порт `8080` в Compose закрыт снаружи)
   - Mock-сервер OpenAPI (Prism): `http://localhost:4010` (`npm run api:mock`)
-  - Тестовые учётные записи (только в профиле `dev`, через `DevSeedRunner`): `client@test.com` / `password123` (клиент), `manager@test.com` / `password123` (менеджер), `tech1@test.com` / `password123` (техник).
+  - Тестовые учётные записи (только в профиле `dev`, через `DevSeedRunner`): `client@test.com` / `Stankevich2026!` (клиент), `manager@test.com` / `Stankevich2026!` (менеджер), `tech1@test.com` / `Stankevich2026!` (техник).
 - **Документация и артефакты Модуля 7:**
   - UX-спецификация экранов и RFC 9457: [`docs/module7/ui_spec.md`](docs/module7/ui_spec.md)
   - Интерактивный HTML-прототип и протокол тестирования: [`docs/module7/prototype/index.html`](docs/module7/prototype/index.html), [`docs/module7/prototype/usability_testing_protocol.md`](docs/module7/prototype/usability_testing_protocol.md)

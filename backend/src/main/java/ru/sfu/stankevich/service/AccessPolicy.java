@@ -42,4 +42,22 @@ public class AccessPolicy {
         }
         throw new ApiException(HttpStatus.FORBIDDEN, "Access denied");
     }
+
+    /**
+     * Проверяет доступ к заявке и скрывает факт существования чужих UUID для {@code CLIENT} и
+     * {@code TECHNICIAN}, возвращая {@code 404 NOT_FOUND} вместо {@code 403 FORBIDDEN}.
+     *
+     * @param user текущий аутентифицированный пользователь
+     * @param request заявка на ремонт
+     */
+    public void checkCanViewOrNotFound(UserPrincipal user, RepairRequest request) {
+        try {
+            checkCanView(user, request);
+        } catch (ApiException ex) {
+            if (user != null && (user.role() == Role.CLIENT || user.role() == Role.TECHNICIAN)) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "Request not found");
+            }
+            throw ex;
+        }
+    }
 }

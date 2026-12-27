@@ -3,6 +3,7 @@ export type Status = "new" | "in_progress" | "paused" | "done";
 
 export interface User {
   id: string;
+  version?: number;
   email: string;
   full_name: string;
   company_name?: string;
@@ -10,6 +11,27 @@ export interface User {
   role: Role;
   is_active: boolean;
   created_at: string;
+}
+
+export interface UserAuditLog {
+  id: string;
+  target_user_id: string;
+  target_user_email?: string | null;
+  performed_by_id?: string | null;
+  performed_by_name: string;
+  action: string;
+  old_value?: string | null;
+  new_value?: string | null;
+  created_at: string;
+}
+
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+}
+
+export interface ResetPasswordPayload {
+  new_password: string;
 }
 
 export interface AuthResponse {
@@ -31,6 +53,7 @@ export interface CreateUserPayload {
 }
 
 export interface UpdateUserPayload {
+  version?: number;
   full_name?: string;
   company_name?: string;
   phone?: string;
@@ -147,6 +170,8 @@ export interface PeriodReport {
   from: string;
   to: string;
   total: number;
+  truncated?: boolean;
+  returned_count?: number;
   by_status: StatusStats;
   by_technician: TechnicianWorkload[];
   requests: RepairRequest[];

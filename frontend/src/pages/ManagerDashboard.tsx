@@ -78,11 +78,17 @@ export default function ManagerDashboard() {
 
   const handleGenerateReport = async () => {
     setReportError("");
+    const fromIso = formatLocalDateRangeBoundary(reportFrom, false);
+    const toIso = formatLocalDateRangeBoundary(reportTo, true);
+    if (!fromIso || !toIso) {
+      setReportError("Укажите корректные даты начала и окончания периода");
+      return;
+    }
     setReportLoading(true);
     try {
       const data = await requestsApi.getReport({
-        from: formatLocalDateRangeBoundary(reportFrom, false),
-        to: formatLocalDateRangeBoundary(reportTo, true),
+        from: fromIso,
+        to: toIso,
       });
       setReport(data);
     } catch (error) {
@@ -443,6 +449,16 @@ export default function ManagerDashboard() {
           )}
           {report ? (
             <div className="space-y-3">
+              {report.truncated && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                >
+                  Показаны первые {report.returned_count ?? report.requests.length} из{" "}
+                  {report.total} заявок; сводные показатели рассчитаны по полному периоду. Для
+                  выгрузки остальных записей сузьте интервал дат.
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
                 <div className="rounded-lg border border-neutral-200 p-3">
                   <div className="text-xs text-neutral-500">Всего</div>

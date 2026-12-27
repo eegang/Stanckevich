@@ -1,0 +1,12 @@
+# Development override exposing PostgreSQL on localhost only for local psql/Flyway tooling.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    networks:
+      - db_internal
+      - dev_db
+
+networks:
+  dev_db:

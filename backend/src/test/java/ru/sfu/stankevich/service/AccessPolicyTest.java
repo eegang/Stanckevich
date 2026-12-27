@@ -87,6 +87,42 @@ class AccessPolicyTest {
     }
 
     @Test
+    void checkCanViewOrNotFoundMasksForeignRequestsForClientAndTechnician() {
+        UUID ownerId = UUID.randomUUID();
+        RepairRequest request = buildRequest(ownerId, UUID.randomUUID());
+
+        UserPrincipal foreignClient =
+                new UserPrincipal(UUID.randomUUID(), "c2@test.com", "Client 2", Role.CLIENT, true);
+        assertThatThrownBy(() -> policy.checkCanViewOrNotFound(foreignClient, request))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+                            assertThat(apiEx.getDetail()).isEqualTo("Request not found");
+                        });
+
+        UserPrincipal foreignTech =
+                new UserPrincipal(
+                        UUID.randomUUID(), "t2@test.com", "Tech 2", Role.TECHNICIAN, true);
+        assertThatThrownBy(() -> policy.checkCanViewOrNotFound(foreignTech, request))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.NOT_FOUND));
+
+        UserPrincipal nullRole =
+                new UserPrincipal(UUID.randomUUID(), "x@test.com", "Unknown", null, true);
+        assertThatThrownBy(() -> policy.checkCanViewOrNotFound(nullRole, request))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    @Test
     void allowsOwnerClientAssignedTechnicianAndManager() {
         UUID ownerId = UUID.randomUUID();
         UUID techId = UUID.randomUUID();

@@ -3,14 +3,30 @@ services:
     image: postgres:16.8-alpine
     container_name: ${BACKUP_CONTAINER:-stankevich-postgres}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    mem_limit: 512m
+    pids_limit: 128
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-stankevich}
       POSTGRES_USER: ${POSTGRES_USER:-stankevich}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks:
+      - db_internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stankevich} -d ${POSTGRES_DB:-stankevich}"]
       interval: 5s
@@ -22,6 +38,15 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 768m
+    pids_limit: 256
     depends_on:
       postgres:
         condition: service_healthy
@@ -34,17 +59,19 @@ services:
       JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-120}
       JWT_COOKIE_SECURE: ${JWT_COOKIE_SECURE:-true}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      PROXY_TRUSTED: ${PROXY_TRUSTED:-true}
       UPLOAD_DIR: /app/uploads
       WEBHOOK_URL: ${WEBHOOK_URL:-}
       WEBHOOK_TIMEOUT_MS: ${WEBHOOK_TIMEOUT_MS:-3000}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
       WEBHOOK_REQUIRE_HTTPS: ${WEBHOOK_REQUIRE_HTTPS:-true}
+      WEBHOOK_BLOCK_PRIVATE_IPS: ${WEBHOOK_BLOCK_PRIVATE_IPS:-true}
       BOOTSTRAP_MANAGER_EMAIL: ${BOOTSTRAP_MANAGER_EMAIL:-}
       BOOTSTRAP_MANAGER_PASSWORD: ${BOOTSTRAP_MANAGER_PASSWORD:-}
       BOOTSTRAP_MANAGER_FULL_NAME: ${BOOTSTRAP_MANAGER_FULL_NAME:-Системный администратор}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-20}
-      RATE_LIMIT_EMAIL_MAX_REQUESTS: ${RATE_LIMIT_EMAIL_MAX_REQUESTS:-10}
+      RATE_LIMIT_LOGIN_FAILURE_MAX: ${RATE_LIMIT_LOGIN_FAILURE_MAX:-10}
       RATE_LIMIT_API_MAX_REQUESTS: ${RATE_LIMIT_API_MAX_REQUESTS:-30}
       RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
       RATE_LIMIT_TRUST_PROXY: ${RATE_LIMIT_TRUST_PROXY:-true}
@@ -53,6 +80,9 @@ services:
       - "8080"
     volumes:
       - uploads:/app/uploads
+    networks:
+      - edge
+      - db_internal
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/health || exit 1"]
       interval: 10s
@@ -66,11 +96,29 @@ services:
       args:
         VITE_API_URL: /api
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    mem_limit: 128m
+    pids_limit: 64
     depends_on:
       backend:
         condition: service_healthy
     ports:
-      - "${FRONTEND_PORT:-5173}:8080"
+      - "${FRONTEND_BIND_HOST:-127.0.0.1}:${FRONTEND_PORT:-5173}:8080"
+    networks:
+      - edge
+
+networks:
+  edge:
+  db_internal:
+    internal: true
 
 volumes:
   pgdata:

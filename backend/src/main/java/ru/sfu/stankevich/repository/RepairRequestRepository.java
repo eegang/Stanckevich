@@ -2,6 +2,7 @@ package ru.sfu.stankevich.repository;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +16,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.sfu.stankevich.domain.RepairRequest;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
 
 public interface RepairRequestRepository
         extends JpaRepository<RepairRequest, UUID>, JpaSpecificationExecutor<RepairRequest> {
@@ -30,6 +32,8 @@ public interface RepairRequestRepository
     @Query("SELECT r FROM RepairRequest r WHERE r.id = :id")
     Optional<RepairRequest> findByIdForUpdate(@Param("id") UUID id);
 
+    long countByAssignedToIdAndStatusIn(UUID assignedToId, Collection<RequestStatus> statuses);
+
     @Query(
             """
             SELECT r.status, COUNT(r.id)
@@ -40,6 +44,39 @@ public interface RepairRequestRepository
             """)
     List<Object[]> countGroupedByStatus(
             @Param("clientId") UUID clientId, @Param("assignedTo") UUID assignedTo);
+
+    @Query(
+            """
+            SELECT COUNT(r.id)
+            FROM RepairRequest r
+            WHERE r.createdAt >= :from
+              AND r.createdAt <= :to
+            """)
+    long countByPeriod(@Param("from") Instant from, @Param("to") Instant to);
+
+    @Query(
+            """
+            SELECT r.status, COUNT(r.id)
+            FROM RepairRequest r
+            WHERE r.createdAt >= :from
+              AND r.createdAt <= :to
+            GROUP BY r.status
+            """)
+    List<Object[]> countByPeriodGroupedByStatus(
+            @Param("from") Instant from, @Param("to") Instant to);
+
+    @Query(
+            """
+            SELECT r.assignedTo.id, r.assignedTo.fullName, r.status, COUNT(r.id)
+            FROM RepairRequest r
+            WHERE r.createdAt >= :from
+              AND r.createdAt <= :to
+              AND r.assignedTo IS NOT NULL
+            GROUP BY r.assignedTo.id, r.assignedTo.fullName, r.status
+            ORDER BY r.assignedTo.fullName ASC
+            """)
+    List<Object[]> countByPeriodGroupedByTechnicianAndStatus(
+            @Param("from") Instant from, @Param("to") Instant to);
 
     @EntityGraph(attributePaths = {"client", "machine", "assignedTo"})
     @Query(

@@ -1,15 +1,16 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Wrench } from "lucide-react";
 import { useAuth } from "../features/auth/model/auth";
 import { authApi } from "../services/api";
-import { extractApiError } from "../shared/lib/utils";
+import { ROLE_ROUTE } from "../shared/lib/constants";
+import { extractApiError, validatePasswordStrength } from "../shared/lib/utils";
 import { Button } from "../shared/ui/Button";
 import { Input } from "../shared/ui/Input";
 
 export default function RegisterPage() {
   const navigate = useNavigate();
-  const login = useAuth((state) => state.login);
+  const { authReady, isAuthenticated, user, login } = useAuth();
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState("");
   const [form, setForm] = useState({
@@ -21,6 +22,10 @@ export default function RegisterPage() {
     confirm_password: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  if (authReady && isAuthenticated && user) {
+    return <Navigate to={ROLE_ROUTE[user.role] || "/"} replace />;
+  }
 
   const update = (field: string, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -38,8 +43,8 @@ export default function RegisterPage() {
     if (form.phone && !/^[+\d\s()-]{7,}$/.test(form.phone)) {
       nextErrors.phone = "Неверный формат телефона";
     }
-    if (!form.password) nextErrors.password = "Пароль обязателен";
-    else if (form.password.length < 6) nextErrors.password = "Минимум 6 символов";
+    const passwordError = validatePasswordStrength(form.password);
+    if (passwordError) nextErrors.password = passwordError;
     if (form.password !== form.confirm_password) {
       nextErrors.confirm_password = "Пароли не совпадают";
     }
@@ -131,10 +136,11 @@ export default function RegisterPage() {
               id="password"
               type="password"
               label="Пароль"
-              placeholder="Минимум 6 символов"
+              placeholder="Минимум 12 символов (A-z, 0-9)"
               value={form.password}
               onChange={(event) => update("password", event.target.value)}
               error={errors.password}
+              autoComplete="new-password"
             />
             <Input
               id="confirm_password"

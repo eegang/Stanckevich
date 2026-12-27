@@ -21,11 +21,11 @@ class MaxUtf8BytesValidatorTest {
         // 73 ASCII bytes -> invalid
         assertThat(validator.validate(new LoginRequest("a@b.ru", "a".repeat(73)))).isNotEmpty();
 
-        // 36 Cyrillic chars = 72 UTF-8 bytes -> valid
+        // 36 Cyrillic chars = 72 UTF-8 bytes with 3 char classes -> valid
+        String validCyrillic = "Ж".repeat(34) + "я1";
         assertThat(
                         validator.validate(
-                                new RegisterRequest(
-                                        "a@b.ru", "Ж".repeat(36), "Иван Иванов", null, null)))
+                                new RegisterRequest("a@b.ru", validCyrillic, "Иван", null, null)))
                 .isEmpty();
 
         // 37 Cyrillic chars = 74 UTF-8 bytes -> invalid even though UTF-16 length is 37 <= 72

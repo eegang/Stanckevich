@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -28,6 +30,12 @@ import ru.sfu.stankevich.domain.User;
 import ru.sfu.stankevich.domain.enums.RequestStatus;
 
 class WebhookServiceTest {
+
+    private static final WebhookService.HostResolver PUBLIC_HOST_RESOLVER =
+            host ->
+                    new InetAddress[] {
+                        InetAddress.getByAddress(new byte[] {93, (byte) 184, (byte) 216, 34})
+                    };
 
     @Test
     void buildsPayloadWithRequestMetadataAndSkipsBlankUrl() {
@@ -61,28 +69,67 @@ class WebhookServiceTest {
     }
 
     @Test
+    void sanitizesUrlsAndBlocksPrivateOrLoopbackSsrfAddresses() throws Exception {
+        assertThat(
+                        WebhookService.sanitizeUrlForLog(
+                                URI.create("https://hooks.example.com:8443/secret/token?key=123")))
+                .isEqualTo("https://hooks.example.com:8443/...");
+
+        assertThat(WebhookService.isDisallowedAddress(InetAddress.getByName("127.0.0.1"))).isTrue();
+        assertThat(WebhookService.isDisallowedAddress(InetAddress.getByName("10.0.0.5"))).isTrue();
+        assertThat(WebhookService.isDisallowedAddress(InetAddress.getByName("192.168.1.1")))
+                .isTrue();
+        assertThat(WebhookService.isDisallowedAddress(InetAddress.getByName("169.254.169.254")))
+                .isTrue();
+        assertThat(WebhookService.isDisallowedAddress(InetAddress.getByName("100.64.0.1")))
+                .isTrue();
+        assertThat(WebhookService.isDisallowedAddress(InetAddress.getByName("fc00::1"))).isTrue();
+        assertThat(WebhookService.isDisallowedAddress(InetAddress.getByName("93.184.216.34")))
+                .isFalse();
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
-    void enforcesHttpsWhenRequiredAndSignsPayloadWithHmacSha256() throws Exception {
+    void enforcesHttpsBlocksPrivateIpAndSignsPayloadWithHmacSha256() throws Exception {
         AppProperties props = new AppProperties();
         props.getWebhook().setRequireHttps(true);
+        props.getWebhook().setBlockPrivateIps(true);
         props.getWebhook().setSecret("super-webhook-signing-secret");
 
         HttpClient httpClient = mock(HttpClient.class);
-        HttpResponse<String> ok200 = mock(HttpResponse.class);
+        HttpResponse<Void> ok200 = mock(HttpResponse.class);
         when(ok200.statusCode()).thenReturn(200);
         when(httpClient.sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(CompletableFuture.completedFuture(ok200));
 
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
         WebhookService service =
-                new WebhookService(props, new ObjectMapper(), httpClient, executor, 2, 10L);
+                new WebhookService(
+                        props,
+                        new ObjectMapper(),
+                        httpClient,
+                        executor,
+                        executor,
+                        2,
+                        10L,
+                        host -> {
+                            if (host.contains("internal")) {
+                                return new InetAddress[] {
+                                    InetAddress.getByAddress(new byte[] {127, 0, 0, 1})
+                                };
+                            }
+                            return PUBLIC_HOST_RESOLVER.resolve(host);
+                        });
         try {
             // Plain HTTP rejected when requireHttps=true
             service.sendPayloadAsync("http://hooks.example.test/insecure", Map.of("event", "test"))
                     .get(5, TimeUnit.SECONDS);
+            // Private/loopback IP rejected when blockPrivateIps=true
+            service.sendPayloadAsync("https://internal.example.test/hook", Map.of("event", "test"))
+                    .get(5, TimeUnit.SECONDS);
             verify(httpClient, never()).sendAsync(any(), any());
 
-            // HTTPS allowed and signed with X-Webhook-Signature: sha256=<hex>
+            // Public HTTPS allowed, uses discarding body handler, signed with HMAC-SHA256
             service.sendPayloadAsync("https://hooks.example.test/secure", Map.of("event", "test"))
                     .get(5, TimeUnit.SECONDS);
 
@@ -107,9 +154,9 @@ class WebhookServiceTest {
         props.getWebhook().setTimeoutMs(1500L);
 
         HttpClient httpClient = mock(HttpClient.class);
-        HttpResponse<String> err503 = mock(HttpResponse.class);
+        HttpResponse<Void> err503 = mock(HttpResponse.class);
         when(err503.statusCode()).thenReturn(503);
-        HttpResponse<String> ok200 = mock(HttpResponse.class);
+        HttpResponse<Void> ok200 = mock(HttpResponse.class);
         when(ok200.statusCode()).thenReturn(200);
 
         when(httpClient.sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
@@ -118,7 +165,15 @@ class WebhookServiceTest {
 
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
         WebhookService service =
-                new WebhookService(props, new ObjectMapper(), httpClient, executor, 3, 10L);
+                new WebhookService(
+                        props,
+                        new ObjectMapper(),
+                        httpClient,
+                        executor,
+                        executor,
+                        3,
+                        10L,
+                        PUBLIC_HOST_RESOLVER);
         try {
             service.sendPayloadAsync(
                             "https://hooks.example.test/stankevich", Map.of("event", "test"))
@@ -142,7 +197,15 @@ class WebhookServiceTest {
 
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
         WebhookService service =
-                new WebhookService(props, new ObjectMapper(), httpClient, executor, 2, 10L);
+                new WebhookService(
+                        props,
+                        new ObjectMapper(),
+                        httpClient,
+                        executor,
+                        executor,
+                        2,
+                        10L,
+                        PUBLIC_HOST_RESOLVER);
         try {
             service.sendPayloadAsync(
                             "https://hooks.example.test/fail", Map.of("event", "status_changed"))
@@ -153,14 +216,22 @@ class WebhookServiceTest {
         }
 
         HttpClient client400 = mock(HttpClient.class);
-        HttpResponse<String> badReq = mock(HttpResponse.class);
+        HttpResponse<Void> badReq = mock(HttpResponse.class);
         when(badReq.statusCode()).thenReturn(400);
         when(client400.sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(CompletableFuture.completedFuture(badReq));
 
         ScheduledExecutorService executor2 = Executors.newSingleThreadScheduledExecutor();
         WebhookService service2 =
-                new WebhookService(props, new ObjectMapper(), client400, executor2, 3, 10L);
+                new WebhookService(
+                        props,
+                        new ObjectMapper(),
+                        client400,
+                        executor2,
+                        executor2,
+                        3,
+                        10L,
+                        PUBLIC_HOST_RESOLVER);
         try {
             service2.sendPayloadAsync("https://hooks.example.test/bad", Map.of("event", "x"))
                     .get(5, TimeUnit.SECONDS);

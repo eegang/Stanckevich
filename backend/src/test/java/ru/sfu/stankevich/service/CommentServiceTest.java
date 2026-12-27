@@ -170,6 +170,36 @@ class CommentServiceTest {
                         });
     }
 
+    @Test
+    void listAndCreateReturn404ForForeignClient() {
+        UUID ownerId = UUID.randomUUID();
+        UUID foreignId = UUID.randomUUID();
+        UUID reqId = UUID.randomUUID();
+        RepairRequest request = buildRequest(reqId, ownerId, null);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
+        UserPrincipal foreign =
+                new UserPrincipal(foreignId, "other@test.com", "Other", Role.CLIENT, true);
+
+        assertThatThrownBy(() -> commentService.listForRequest(reqId, foreign))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(
+                        () ->
+                                commentService.create(
+                                        reqId,
+                                        new CreateCommentPayload(reqId, "Текст", false),
+                                        foreign))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
     private RepairRequest buildRequest(UUID reqId, UUID clientId, UUID techId) {
         User client = new User();
         client.setId(clientId);

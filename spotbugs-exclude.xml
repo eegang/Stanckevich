@@ -2,7 +2,7 @@
 <FindBugsFilter>
     <!-- JPA entities hold references to associated managed entities by design -->
     <Match>
-        <Class name="~ru\.sfu\.stankevich\.domain\.(Attachment|AuditLog|Comment|Machine|Notification|RepairRequest|UserAuditLog)"/>
+        <Class name="~ru\.sfu\.stankevich\.domain\.(Attachment|AuditLog|Comment|Machine|Notification|RepairRequest|SystemAuditLog|UserAuditLog)"/>
         <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
     </Match>
 

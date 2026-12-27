@@ -14,6 +14,7 @@ public record UserDto(
         String phone,
         Role role,
         @JsonProperty("is_active") boolean isActive,
+        Long version,
         Instant createdAt) {
     public static UserDto from(User user) {
         return new UserDto(
@@ -24,6 +25,7 @@ public record UserDto(
                 user.getPhone(),
                 user.getRole(),
                 user.isActive(),
+                user.getVersion(),
                 user.getCreatedAt());
     }
 }

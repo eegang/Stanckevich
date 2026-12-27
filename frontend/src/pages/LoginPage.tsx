@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Wrench } from "lucide-react";
 import { useAuth } from "../features/auth/model/auth";
 import { authApi } from "../services/api";
@@ -15,19 +15,22 @@ const SHOW_DEMO_CREDENTIALS =
 export default function LoginPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const login = useAuth((state) => state.login);
+  const { authReady, isAuthenticated, user, login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState("");
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
 
+  if (authReady && isAuthenticated && user) {
+    return <Navigate to={ROLE_ROUTE[user.role] || "/"} replace />;
+  }
+
   const validate = () => {
     const nextErrors: typeof errors = {};
     if (!email.trim()) nextErrors.email = "Email обязателен";
     else if (!/\S+@\S+\.\S+/.test(email)) nextErrors.email = "Неверный формат email";
     if (!password) nextErrors.password = "Пароль обязателен";
-    else if (password.length < 6) nextErrors.password = "Минимум 6 символов";
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
@@ -42,9 +45,10 @@ export default function LoginPage() {
       const response = await authApi.login({ email, password });
       login(response.user);
 
+      const role = response.user.role as Role;
       const params = new URLSearchParams(location.search);
       const callbackUrl = params.get("callbackUrl");
-      navigate(getSafeCallbackUrl(callbackUrl, ROLE_ROUTE[response.user.role as Role]));
+      navigate(getSafeCallbackUrl(callbackUrl, ROLE_ROUTE[role], role));
     } catch (error: unknown) {
       setFormError(extractApiError(error, "Проверьте данные"));
     } finally {
@@ -120,15 +124,15 @@ export default function LoginPage() {
             <p className="font-medium text-neutral-700">Демо-доступ:</p>
             <p>
               Клиент: <code className="bg-white px-1 rounded">client@test.com</code> /{" "}
-              <code className="bg-white px-1 rounded">password123</code>
+              <code className="bg-white px-1 rounded">Stankevich2026!</code>
             </p>
             <p>
               Менеджер: <code className="bg-white px-1 rounded">manager@test.com</code> /{" "}
-              <code className="bg-white px-1 rounded">password123</code>
+              <code className="bg-white px-1 rounded">Stankevich2026!</code>
             </p>
             <p>
               Техник: <code className="bg-white px-1 rounded">tech1@test.com</code> /{" "}
-              <code className="bg-white px-1 rounded">password123</code>
+              <code className="bg-white px-1 rounded">Stankevich2026!</code>
             </p>
           </div>
         )}

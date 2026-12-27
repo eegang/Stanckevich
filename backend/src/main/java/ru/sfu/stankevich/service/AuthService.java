@@ -12,6 +12,7 @@ import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
 import ru.sfu.stankevich.repository.UserRepository;
 import ru.sfu.stankevich.security.JwtService;
+import ru.sfu.stankevich.web.dto.ChangePasswordRequest;
 import ru.sfu.stankevich.web.dto.LoginRequest;
 import ru.sfu.stankevich.web.dto.RegisterRequest;
 import ru.sfu.stankevich.web.dto.UserDto;
@@ -20,17 +21,17 @@ import ru.sfu.stankevich.web.dto.UserDto;
 public class AuthService {
 
     /**
-     * Valid BCrypt (cost 10) hash used when an email does not exist so login timing matches a real
+     * Valid BCrypt (cost 12) hash used when an email does not exist so login timing matches a real
      * password verification and resists timing-based email enumeration.
      */
     static final String DUMMY_BCRYPT_HASH =
-            "$2a$10$Cov70q0ywlOIpWJ2pCH76uE85cwjQZ/KBeayJmX/s3Xr5YUZRQO9W";
+            "$2a$12$Cov70q0ywlOIpWJ2pCH76uE85cwjQZ/KBeayJmX/s3Xr5YUZRQO9W";
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
-    public record AuthSession(UserDto user, String token) {}
+    public record AuthSession(UserDto user, String token, int tokenVersion) {}
 
     public AuthService(
             UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
@@ -58,7 +59,7 @@ public class AuthService {
 
         User saved = userRepository.save(user);
         String token = jwtService.generateToken(saved.getId(), saved.getTokenVersion());
-        return new AuthSession(UserDto.from(saved), token);
+        return new AuthSession(UserDto.from(saved), token, saved.getTokenVersion());
     }
 
     @Transactional(readOnly = true)
@@ -82,7 +83,30 @@ public class AuthService {
         }
 
         String token = jwtService.generateToken(user.getId(), user.getTokenVersion());
-        return new AuthSession(UserDto.from(user), token);
+        return new AuthSession(UserDto.from(user), token, user.getTokenVersion());
+    }
+
+    @Transactional
+    public AuthSession changePassword(UUID userId, ChangePasswordRequest request) {
+        User user =
+                userRepository
+                        .findById(userId)
+                        .orElseThrow(
+                                () ->
+                                        new ApiException(
+                                                HttpStatus.UNAUTHORIZED,
+                                                "User not found or inactive"));
+        if (!user.isActive()) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "User not found or inactive");
+        }
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Current password is incorrect");
+        }
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.incrementTokenVersion();
+        User saved = userRepository.saveAndFlush(user);
+        String token = jwtService.generateToken(saved.getId(), saved.getTokenVersion());
+        return new AuthSession(UserDto.from(saved), token, saved.getTokenVersion());
     }
 
     @Transactional

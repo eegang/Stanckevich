@@ -61,16 +61,15 @@ class ProdBootstrapRunnerTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("72 UTF-8 bytes");
 
-        assertThatThrownBy(() -> createRunner("admin@company.ru", "password123456", "").run(null))
+        assertThatThrownBy(() -> createRunner("admin@company.ru", "Password123456", "").run(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("weak");
 
-        assertThatThrownBy(
-                        () -> createRunner("admin@company.ru", "change_me_manager", "").run(null))
+        assertThatThrownBy(() -> createRunner("admin@company.ru", "Change_me2026!", "").run(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("weak");
 
-        assertThatThrownBy(() -> createRunner("admin@company.ru", "admin12345678", "").run(null))
+        assertThatThrownBy(() -> createRunner("admin@company.ru", "Admin12345678!", "").run(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("weak");
     }
@@ -115,16 +114,23 @@ class ProdBootstrapRunnerTest {
     }
 
     @Test
-    void corsConfigRejectsLocalhostAndWildcardInProdAndAllowsEmpty() {
+    void corsConfigEnforcesStrictHttpsAndRejectsLocalhostOrHttpOutsideDevTest() {
         CorsConfig corsConfig = new CorsConfig();
         MockEnvironment prodEnv = new MockEnvironment();
         prodEnv.setActiveProfiles("prod");
+        MockEnvironment defaultEnv = new MockEnvironment();
 
         AppProperties emptyProps = new AppProperties();
         assertThat(corsConfig.corsConfigurationSource(emptyProps, prodEnv)).isNotNull();
 
+        AppProperties httpProps = new AppProperties();
+        httpProps.getCors().setAllowedOrigins(List.of("http://app.stankevich.ru"));
+        assertThatThrownBy(() -> corsConfig.corsConfigurationSource(httpProps, defaultEnv))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("https://");
+
         AppProperties localhostProps = new AppProperties();
-        localhostProps.getCors().setAllowedOrigins(List.of("http://localhost:5173"));
+        localhostProps.getCors().setAllowedOrigins(List.of("https://localhost:5173"));
         assertThatThrownBy(() -> corsConfig.corsConfigurationSource(localhostProps, prodEnv))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Insecure CORS origin");
@@ -133,10 +139,16 @@ class ProdBootstrapRunnerTest {
         wildcardProps.getCors().setAllowedOrigins(List.of("*"));
         assertThatThrownBy(() -> corsConfig.corsConfigurationSource(wildcardProps, prodEnv))
                 .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Wildcard");
+
+        AppProperties zeroHostProps = new AppProperties();
+        zeroHostProps.getCors().setAllowedOrigins(List.of("https://0.0.0.0:5173"));
+        assertThatThrownBy(() -> corsConfig.corsConfigurationSource(zeroHostProps, prodEnv))
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Insecure CORS origin");
 
         AppProperties validProdProps = new AppProperties();
-        validProdProps.getCors().setAllowedOrigins(List.of("https://app.stankevich.ru"));
+        validProdProps.getCors().setAllowedOrigins(List.of("https://app.stankevich.ru/"));
         assertThat(corsConfig.corsConfigurationSource(validProdProps, prodEnv)).isNotNull();
     }
 

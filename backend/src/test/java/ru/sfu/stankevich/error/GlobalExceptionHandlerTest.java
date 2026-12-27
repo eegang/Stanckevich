@@ -97,10 +97,12 @@ class GlobalExceptionHandlerTest {
         assertThat(Objects.requireNonNull(noResource.getBody()).detail())
                 .isEqualTo("Resource not found");
 
-        ResponseEntity<ErrorResponse> methodNotAllowed =
-                handler.handleMethodNotAllowed(
-                        new HttpRequestMethodNotSupportedException("DELETE"));
+        HttpRequestMethodNotSupportedException methodEx =
+                new HttpRequestMethodNotSupportedException("DELETE", List.of("GET", "POST"));
+        ResponseEntity<ErrorResponse> methodNotAllowed = handler.handleMethodNotAllowed(methodEx);
         assertThat(methodNotAllowed.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+        assertThat(methodNotAllowed.getHeaders().getFirst(HttpHeaders.ALLOW))
+                .isEqualTo("GET, POST");
         assertThat(Objects.requireNonNull(methodNotAllowed.getBody()).detail()).contains("DELETE");
 
         ResponseEntity<ErrorResponse> unsupportedMedia =

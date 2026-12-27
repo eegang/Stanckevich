@@ -4,11 +4,14 @@ import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -99,10 +102,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ErrorResponse> handleMethodNotAllowed(
             HttpRequestMethodNotSupportedException ex) {
-        return problem(
-                HttpStatus.METHOD_NOT_ALLOWED,
-                "method-not-allowed",
-                "HTTP method '" + ex.getMethod() + "' is not supported");
+        ResponseEntity.BodyBuilder builder =
+                ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                        .contentType(MediaType.APPLICATION_PROBLEM_JSON);
+        Set<HttpMethod> supported = ex.getSupportedHttpMethods();
+        if (supported != null && !supported.isEmpty()) {
+            builder.header(
+                    HttpHeaders.ALLOW,
+                    supported.stream().map(HttpMethod::name).collect(Collectors.joining(", ")));
+        }
+        return builder.body(
+                ErrorResponse.of(
+                        HttpStatus.METHOD_NOT_ALLOWED,
+                        "method-not-allowed",
+                        "HTTP method '" + ex.getMethod() + "' is not supported"));
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)

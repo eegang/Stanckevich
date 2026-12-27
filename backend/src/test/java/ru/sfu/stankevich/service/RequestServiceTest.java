@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +18,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -31,6 +33,7 @@ import ru.sfu.stankevich.domain.AuditLog;
 import ru.sfu.stankevich.domain.IdempotencyKey;
 import ru.sfu.stankevich.domain.Machine;
 import ru.sfu.stankevich.domain.RepairRequest;
+import ru.sfu.stankevich.domain.SystemAuditLog;
 import ru.sfu.stankevich.domain.User;
 import ru.sfu.stankevich.domain.enums.NotificationType;
 import ru.sfu.stankevich.domain.enums.RequestStatus;
@@ -42,6 +45,7 @@ import ru.sfu.stankevich.repository.CommentRepository;
 import ru.sfu.stankevich.repository.IdempotencyKeyRepository;
 import ru.sfu.stankevich.repository.MachineRepository;
 import ru.sfu.stankevich.repository.RepairRequestRepository;
+import ru.sfu.stankevich.repository.SystemAuditLogRepository;
 import ru.sfu.stankevich.repository.UserRepository;
 import ru.sfu.stankevich.security.UserPrincipal;
 import ru.sfu.stankevich.web.dto.AssignTechnicianPayload;
@@ -64,6 +68,7 @@ class RequestServiceTest {
     @Mock private CommentRepository commentRepository;
     @Mock private AttachmentRepository attachmentRepository;
     @Mock private AuditLogRepository auditLogRepository;
+    @Mock private SystemAuditLogRepository systemAuditLogRepository;
     @Mock private IdempotencyKeyRepository idempotencyKeyRepository;
     @Mock private AuditService auditService;
     @Mock private NotificationService notificationService;
@@ -84,6 +89,8 @@ class RequestServiceTest {
                         commentRepository,
                         attachmentRepository,
                         auditLogRepository,
+                        systemAuditLogRepository,
+                        new ObjectMapper(),
                         new AccessPolicy(),
                         new StatusTransitionPolicy(),
                         auditService,
@@ -204,7 +211,7 @@ class RequestServiceTest {
     }
 
     @Test
-    void getStatsScopesByRoleAndValidatesFilterType() {
+    void getStatsScopesByRoleIsFailClosedAndValidatesFilterType() {
         UUID clientId = UUID.randomUUID();
         UserPrincipal client = principal(clientId, Role.CLIENT);
         when(requestRepository.countGroupedByStatus(clientId, null))
@@ -213,6 +220,23 @@ class RequestServiceTest {
         StatusStatsDto stats = requestService.getStats(null, null, client);
         assertThat(stats.newCount()).isEqualTo(3L);
         assertThat(stats.inProgress()).isZero();
+
+        // M-2.4: Fail-closed when user/role is null
+        assertThatThrownBy(() -> requestService.getStats(null, null, null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
+
+        UserPrincipal nullRole =
+                new UserPrincipal(UUID.randomUUID(), "x@test.com", "X", null, true);
+        assertThatThrownBy(() -> requestService.getStats(null, null, nullRole))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
 
         UserPrincipal manager = principal(UUID.randomUUID(), Role.MANAGER);
         assertThatThrownBy(() -> requestService.getStats(UUID.randomUUID(), "unknown", manager))
@@ -287,16 +311,16 @@ class RequestServiceTest {
     }
 
     @Test
-    void createReusesAndUpdatesExistingMachineLogsAuditAndNotifiesInRussian() {
+    void createReusesMatchingMachineAndRejectsMismatchedSerialMetadataWith409() {
         UUID clientId = UUID.randomUUID();
         User client = user(clientId, "Клиент", Role.CLIENT);
         User manager = user(UUID.randomUUID(), "Менеджер", Role.MANAGER);
-        Machine existingMachine = machine(client, "Старое имя", "SN-001");
+        Machine existingMachine = machine(client, "16K20", "SN-001");
+        existingMachine.setMachineType("Токарный");
 
         when(userRepository.findById(clientId)).thenReturn(Optional.of(client));
         when(machineRepository.findByOwnerIdAndSerialNumber(clientId, "SN-001"))
                 .thenReturn(Optional.of(existingMachine));
-        when(machineRepository.save(existingMachine)).thenReturn(existingMachine);
         when(requestRepository.saveAndFlush(any(RepairRequest.class)))
                 .thenAnswer(
                         inv -> {
@@ -306,15 +330,14 @@ class RequestServiceTest {
                         });
         when(userRepository.findAllByRoleAndActiveTrue(Role.MANAGER)).thenReturn(List.of(manager));
 
+        // H-4: Matching name/type (case-insensitive) succeeds without overwriting machine
         RequestDto dto =
                 requestService.create(
-                        new CreateRequestPayload("16K20", "Токарный", "SN-001", "Стук", "Петров"),
+                        new CreateRequestPayload("16k20", "токарный", "SN-001", "Стук", "Петров"),
                         principal(clientId, Role.CLIENT));
 
         assertThat(dto.status()).isEqualTo(RequestStatus.NEW);
-        assertThat(existingMachine.getMachineName()).isEqualTo("16K20");
-        assertThat(existingMachine.getMachineType()).isEqualTo("Токарный");
-        verify(machineRepository).save(existingMachine);
+        verify(machineRepository, never()).save(any());
         verify(auditService)
                 .log(
                         any(RepairRequest.class),
@@ -332,6 +355,29 @@ class RequestServiceTest {
                         eq("Новая заявка"),
                         eq("Клиент создал заявку на «16K20»"),
                         any());
+
+        // H-4: Conflicting machine_name or machine_type for existing serial -> 409 Conflict
+        assertThatThrownBy(
+                        () ->
+                                requestService.create(
+                                        new CreateRequestPayload(
+                                                "Другой станок",
+                                                "Токарный",
+                                                "SN-001",
+                                                "Стук",
+                                                "Петров"),
+                                        principal(clientId, Role.CLIENT)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                            assertThat(apiEx.getDetail())
+                                    .isEqualTo(
+                                            "Machine with this serial number already exists with"
+                                                    + " different name or type");
+                        });
+        assertThat(existingMachine.getMachineName()).isEqualTo("16K20");
     }
 
     @Test
@@ -497,7 +543,7 @@ class RequestServiceTest {
     }
 
     @Test
-    void patchEnforcesDoneGuardRequiredVersionAndHidesAuditLogsFromClient() {
+    void patchEnforcesAssignedGuardDoneGuardRequiredVersionAndHidesAuditLogsFromClient() {
         UUID reqId = UUID.randomUUID();
         UUID clientId = UUID.randomUUID();
         UUID techId = UUID.randomUUID();
@@ -508,11 +554,31 @@ class RequestServiceTest {
         UserPrincipal techPrincipal = principal(techId, Role.TECHNICIAN);
         UserPrincipal managerPrincipal = principal(managerId, Role.MANAGER);
 
-        // M5: PATCH assigning technician on NEW request transitions to IN_PROGRESS
-        RepairRequest newRequest = buildRequest(reqId, clientId, null, RequestStatus.NEW);
-        newRequest.setVersion(0L);
-        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(newRequest));
+        // M-2.3: Cannot transition unassigned NEW -> IN_PROGRESS without assigning a technician
+        RepairRequest unassignedNew = buildRequest(reqId, clientId, null, RequestStatus.NEW);
+        unassignedNew.setVersion(0L);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(unassignedNew));
         when(userRepository.getReferenceById(managerId)).thenReturn(managerUser);
+
+        assertThatThrownBy(
+                        () ->
+                                requestService.patch(
+                                        reqId,
+                                        new UpdateRequestPayload(
+                                                RequestStatus.IN_PROGRESS, null, null, null, 0L),
+                                        managerPrincipal))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            assertThat(apiEx.getDetail())
+                                    .isEqualTo(
+                                            "Technician must be assigned before starting or"
+                                                    + " completing request");
+                        });
+
+        // M5: PATCH assigning technician on NEW request transitions to IN_PROGRESS
         when(userRepository.findByIdAndRoleAndActiveTrue(techId, Role.TECHNICIAN))
                 .thenReturn(Optional.of(techUser));
         when(requestRepository.saveAndFlush(any(RepairRequest.class)))
@@ -525,8 +591,8 @@ class RequestServiceTest {
                         managerPrincipal);
         assertThat(patchAssigned.status()).isEqualTo(RequestStatus.IN_PROGRESS);
         assertThat(patchAssigned.assignedTo()).isEqualTo(techId);
-        verify(webhookService).dispatchAfterCommit("technician_assigned", newRequest);
-        verify(webhookService).dispatchAfterCommit("status_changed", newRequest);
+        verify(webhookService).dispatchAfterCommit("technician_assigned", unassignedNew);
+        verify(webhookService).dispatchAfterCommit("status_changed", unassignedNew);
 
         // M1/S10: PATCH with null version -> 422; stale version -> 409 Conflict
         RepairRequest inProgressReq =
@@ -636,13 +702,32 @@ class RequestServiceTest {
     }
 
     @Test
-    void updateStatusEnforcesVersionAndRole() {
+    void updateStatusEnforcesAssignedTechnicianVersionAndRole() {
         UUID reqId = UUID.randomUUID();
         UUID clientId = UUID.randomUUID();
         UUID techId = UUID.randomUUID();
+        UUID managerId = UUID.randomUUID();
+
+        // M-2.3: Cannot transition unassigned NEW -> IN_PROGRESS via POST /status
+        RepairRequest unassigned = buildRequest(reqId, clientId, null, RequestStatus.NEW);
+        unassigned.setVersion(0L);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(unassigned));
+
+        assertThatThrownBy(
+                        () ->
+                                requestService.updateStatus(
+                                        reqId,
+                                        new UpdateStatusPayload(
+                                                RequestStatus.IN_PROGRESS, null, 0L),
+                                        principal(managerId, Role.MANAGER)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.BAD_REQUEST));
+
         RepairRequest request = buildRequest(reqId, clientId, techId, RequestStatus.IN_PROGRESS);
         request.setVersion(2L);
-
         when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
 
         assertThatThrownBy(
@@ -682,7 +767,7 @@ class RequestServiceTest {
     }
 
     @Test
-    void replaceEnforcesVersionDoneGuardAndRoleAndDeleteCleansFilesFirst() {
+    void replaceAndDeleteUseRowLockAndWriteImmutableSystemAuditSnapshot() {
         UUID reqId = UUID.randomUUID();
         UUID clientId = UUID.randomUUID();
         UUID techId = UUID.randomUUID();
@@ -781,14 +866,23 @@ class RequestServiceTest {
                                 assertThat(((ApiException) ex).getStatus())
                                         .isEqualTo(HttpStatus.FORBIDDEN));
 
-        when(requestRepository.findById(reqId)).thenReturn(Optional.of(request));
+        // H-1: delete acquires FOR UPDATE lock, writes SystemAuditLog, deletes files, deletes row
+        when(requestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(request));
         requestService.delete(reqId, managerPrincipal);
-        InOrder order = inOrder(attachmentService, requestRepository);
+        InOrder order = inOrder(requestRepository, systemAuditLogRepository, attachmentService);
+        order.verify(requestRepository).findByIdForUpdate(reqId);
+        ArgumentCaptor<SystemAuditLog> sysCaptor = ArgumentCaptor.forClass(SystemAuditLog.class);
+        order.verify(systemAuditLogRepository).save(sysCaptor.capture());
         order.verify(attachmentService).deleteFilesForRequest(reqId);
         order.verify(requestRepository).delete(request);
 
+        assertThat(sysCaptor.getValue().getEntityType()).isEqualTo("repair_request");
+        assertThat(sysCaptor.getValue().getEntityId()).isEqualTo(reqId);
+        assertThat(sysCaptor.getValue().getAction()).isEqualTo("request_deleted");
+        assertThat(sysCaptor.getValue().getSnapshot()).contains("16K20");
+
         UUID missingId = UUID.randomUUID();
-        when(requestRepository.findById(missingId)).thenReturn(Optional.empty());
+        when(requestRepository.findByIdForUpdate(missingId)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> requestService.delete(missingId, managerPrincipal))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
@@ -852,7 +946,7 @@ class RequestServiceTest {
     }
 
     @Test
-    void getReportRestrictsToManagerEnforces366DayCapAndUsesSqlLimit() {
+    void getReportUsesFullPeriodSqlAggregatesAndSetsTruncatedFlag() {
         UUID managerId = UUID.randomUUID();
         UUID techId = UUID.randomUUID();
         UserPrincipal manager =
@@ -893,22 +987,36 @@ class RequestServiceTest {
                                 assertThat(((ApiException) ex).getStatus())
                                         .isEqualTo(HttpStatus.BAD_REQUEST));
 
+        // H-3: Full-period SQL total is 1500 while returned items list is truncated to 2
         RepairRequest r1 =
                 buildRequest(
                         UUID.randomUUID(), UUID.randomUUID(), techId, RequestStatus.IN_PROGRESS);
         RepairRequest r2 =
                 buildRequest(UUID.randomUUID(), UUID.randomUUID(), techId, RequestStatus.DONE);
+        when(requestRepository.countByPeriod(from, to)).thenReturn(1500L);
+        when(requestRepository.countByPeriodGroupedByStatus(from, to))
+                .thenReturn(
+                        List.of(
+                                new Object[] {RequestStatus.IN_PROGRESS, 900L},
+                                new Object[] {RequestStatus.DONE, 600L}));
+        when(requestRepository.countByPeriodGroupedByTechnicianAndStatus(from, to))
+                .thenReturn(
+                        List.of(
+                                new Object[] {techId, "Техник", RequestStatus.IN_PROGRESS, 900L},
+                                new Object[] {techId, "Техник", RequestStatus.DONE, 600L}));
         when(requestRepository.findAllByPeriod(from, to, null, null, PageRequest.of(0, 1000)))
                 .thenReturn(List.of(r1, r2));
 
         PeriodReportDto report = requestService.getReport(from, to, manager);
 
-        assertThat(report.total()).isEqualTo(2);
-        assertThat(report.byStatus().inProgress()).isEqualTo(1);
-        assertThat(report.byStatus().done()).isEqualTo(1);
+        assertThat(report.total()).isEqualTo(1500L);
+        assertThat(report.truncated()).isTrue();
+        assertThat(report.returnedCount()).isEqualTo(2);
+        assertThat(report.byStatus().inProgress()).isEqualTo(900L);
+        assertThat(report.byStatus().done()).isEqualTo(600L);
         assertThat(report.byTechnician()).hasSize(1);
-        assertThat(report.byTechnician().get(0).active()).isEqualTo(1);
-        assertThat(report.byTechnician().get(0).done()).isEqualTo(1);
+        assertThat(report.byTechnician().get(0).active()).isEqualTo(900L);
+        assertThat(report.byTechnician().get(0).done()).isEqualTo(600L);
     }
 
     private UserPrincipal principal(UUID id, Role role) {

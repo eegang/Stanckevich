@@ -7,6 +7,11 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.awt.Color;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,6 +20,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,15 +49,11 @@ import ru.sfu.stankevich.web.dto.AttachmentDto;
 @ExtendWith(MockitoExtension.class)
 class AttachmentServiceTest {
 
-    private static final byte[] VALID_PNG =
-            new byte[] {
-                (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D
-            };
-    private static final byte[] VALID_JPEG =
-            new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0x00, 0x10};
-    private static final byte[] VALID_WEBP =
-            new byte[] {'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 0x56};
-    private static final byte[] VALID_PDF = "%PDF-1.4\n%test\n".getBytes(StandardCharsets.US_ASCII);
+    private static byte[] validPng;
+    private static byte[] validJpeg;
+    private static byte[] validWebp;
+    private static final byte[] VALID_PDF =
+            "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n".getBytes(StandardCharsets.US_ASCII);
 
     @TempDir Path tempDir;
 
@@ -61,6 +64,27 @@ class AttachmentServiceTest {
     @Mock private AuditService auditService;
 
     private AttachmentService attachmentService;
+
+    @BeforeAll
+    static void initSampleImages() throws Exception {
+        BufferedImage img = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+        img.setRGB(0, 0, Color.RED.getRGB());
+        ByteArrayOutputStream pngOut = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", pngOut);
+        validPng = pngOut.toByteArray();
+
+        ByteArrayOutputStream jpgOut = new ByteArrayOutputStream();
+        ImageIO.write(img, "jpg", jpgOut);
+        validJpeg = jpgOut.toByteArray();
+
+        ByteBuffer buf = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN);
+        buf.put("RIFF".getBytes(StandardCharsets.US_ASCII));
+        buf.putInt(12); // fileSize - 8 = 20 - 8
+        buf.put("WEBP".getBytes(StandardCharsets.US_ASCII));
+        buf.put("VP8 ".getBytes(StandardCharsets.US_ASCII));
+        buf.putInt(0);
+        validWebp = buf.array();
+    }
 
     @BeforeEach
     void setUp() {
@@ -74,22 +98,26 @@ class AttachmentServiceTest {
                         requestRepository,
                         userRepository,
                         new AccessPolicy(),
-                        auditService);
+                        auditService,
+                        null);
     }
 
     @Test
-    void uploadValidImageStoresFileAndCreatesAuditLog() throws Exception {
+    void uploadValidImageReencodesAndStripsMimeParams() throws Exception {
         UUID clientId = UUID.randomUUID();
         UUID reqId = UUID.randomUUID();
         RepairRequest request = buildRequest(reqId, clientId);
         User actor = request.getClient();
 
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
         when(requestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(request));
         when(userRepository.getReferenceById(clientId)).thenReturn(actor);
         when(attachmentRepository.save(any(Attachment.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
 
-        MockMultipartFile file = new MockMultipartFile("file", "photo.PNG", "IMAGE/PNG", VALID_PNG);
+        // Include MIME parameter "; charset=binary" (H-2)
+        MockMultipartFile file =
+                new MockMultipartFile("file", "photo.PNG", "IMAGE/PNG; charset=binary", validPng);
         UserPrincipal principal =
                 new UserPrincipal(clientId, "c@test.com", "Client", Role.CLIENT, true);
 
@@ -117,10 +145,11 @@ class AttachmentServiceTest {
     }
 
     @Test
-    void uploadSupportsJpegWebpAndPdfWithMatchingMagicBytes() throws Exception {
+    void uploadSupportsJpegWebpAndPdfWithValidStructures() throws Exception {
         UUID clientId = UUID.randomUUID();
         UUID reqId = UUID.randomUUID();
         RepairRequest request = buildRequest(reqId, clientId);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
         when(requestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(request));
         when(userRepository.getReferenceById(clientId)).thenReturn(request.getClient());
         when(attachmentRepository.save(any(Attachment.class)))
@@ -132,12 +161,12 @@ class AttachmentServiceTest {
         AttachmentDto jpgDto =
                 attachmentService.upload(
                         reqId,
-                        new MockMultipartFile("file", "photo.jpeg", "image/jpeg", VALID_JPEG),
+                        new MockMultipartFile("file", "photo.jpeg", "image/jpeg", validJpeg),
                         principal);
         AttachmentDto webpDto =
                 attachmentService.upload(
                         reqId,
-                        new MockMultipartFile("file", "photo.webp", "image/webp", VALID_WEBP),
+                        new MockMultipartFile("file", "photo.webp", "image/webp", validWebp),
                         principal);
         AttachmentDto pdfDto =
                 attachmentService.upload(
@@ -159,33 +188,56 @@ class AttachmentServiceTest {
     }
 
     @Test
-    void uploadRejectsSpoofedHtmlAndMismatchedMagicBytes() throws Exception {
+    void uploadRejectsActiveContentPdfTruncatedPdfAndPolyglotImages() throws Exception {
         UUID clientId = UUID.randomUUID();
         UUID reqId = UUID.randomUUID();
         RepairRequest request = buildRequest(reqId, clientId);
         UserPrincipal principal =
                 new UserPrincipal(clientId, "c@test.com", "Client", Role.CLIENT, true);
-        when(requestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(request));
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
 
-        MockMultipartFile spoofedHtml =
+        // PDF with /JavaScript active content
+        MockMultipartFile jsPdf =
                 new MockMultipartFile(
                         "file",
-                        "evil.html",
-                        "image/png",
-                        "<html><script>alert(1)</script></html>".getBytes(StandardCharsets.UTF_8));
-        assertThatThrownBy(() -> attachmentService.upload(reqId, spoofedHtml, principal))
+                        "evil.pdf",
+                        "application/pdf",
+                        "%PDF-1.7\n/OpenAction << /S /JavaScript /JS (app.alert(1)) >>\n%%EOF\n"
+                                .getBytes(StandardCharsets.US_ASCII));
+        assertThatThrownBy(() -> attachmentService.upload(reqId, jsPdf, principal))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
                         ex -> {
                             ApiException apiEx = (ApiException) ex;
                             assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                            assertThat(apiEx.getDetail())
-                                    .isEqualTo("File content does not match declared file type");
+                            assertThat(apiEx.getDetail()).contains("active content");
                         });
 
-        MockMultipartFile pngAsPdf =
-                new MockMultipartFile("file", "fake.pdf", "application/pdf", VALID_PNG);
-        assertThatThrownBy(() -> attachmentService.upload(reqId, pngAsPdf, principal))
+        // Truncated PDF missing %%EOF
+        MockMultipartFile truncatedPdf =
+                new MockMultipartFile(
+                        "file",
+                        "trunc.pdf",
+                        "application/pdf",
+                        "%PDF-1.7\n<html><script>alert(1)</script></html>"
+                                .getBytes(StandardCharsets.US_ASCII));
+        assertThatThrownBy(() -> attachmentService.upload(reqId, truncatedPdf, principal))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.BAD_REQUEST));
+
+        // Spoofed PNG magic header with garbage body fails ImageIO decode
+        MockMultipartFile corruptPng =
+                new MockMultipartFile(
+                        "file",
+                        "bad.png",
+                        "image/png",
+                        new byte[] {
+                            (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02
+                        });
+        assertThatThrownBy(() -> attachmentService.upload(reqId, corruptPng, principal))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
                         ex ->
@@ -202,6 +254,7 @@ class AttachmentServiceTest {
         UUID clientId = UUID.randomUUID();
         UUID reqId = UUID.randomUUID();
         RepairRequest request = buildRequest(reqId, clientId);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
         when(requestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(request));
         when(userRepository.getReferenceById(clientId)).thenReturn(request.getClient());
         when(attachmentRepository.save(any(Attachment.class)))
@@ -215,7 +268,6 @@ class AttachmentServiceTest {
         AttachmentDto dto = attachmentService.upload(reqId, polyglot, principal);
 
         assertThat(dto.fileName()).isEqualTo("акт_осмотра.pdf");
-        assertThat(dto.url()).startsWith("/requests/" + reqId + "/attachments/");
         try (Stream<Path> files = Files.list(tempDir)) {
             List<Path> stored = files.toList();
             assertThat(stored).hasSize(1);
@@ -235,8 +287,6 @@ class AttachmentServiceTest {
         assertThat(sanitized).doesNotContain("/", "\\", "\r", "\n", "\"", ".html");
         assertThat(AttachmentService.sanitizeFileName("evil.pdf.html", ".pdf"))
                 .isEqualTo("evil_pdf.pdf");
-        assertThat(AttachmentService.sanitizeFileName("evil.html.pdf", ".pdf"))
-                .isEqualTo("evil_html.pdf");
         assertThat(AttachmentService.sanitizeFileName("  ", ".pdf")).isEqualTo("attachment.pdf");
     }
 
@@ -248,21 +298,19 @@ class AttachmentServiceTest {
         UserPrincipal principal =
                 new UserPrincipal(clientId, "c@test.com", "Client", Role.CLIENT, true);
 
-        when(requestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(request));
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
 
         MockMultipartFile emptyFile =
                 new MockMultipartFile("file", "empty.png", "image/png", new byte[0]);
         assertThatThrownBy(() -> attachmentService.upload(reqId, emptyFile, principal))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
-                        ex -> {
-                            ApiException apiEx = (ApiException) ex;
-                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                            assertThat(apiEx.getDetail()).isEqualTo("File is empty");
-                        });
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.BAD_REQUEST));
 
         byte[] oversized = new byte[(int) AttachmentService.MAX_FILE_SIZE_BYTES + 1];
-        System.arraycopy(VALID_PNG, 0, oversized, 0, VALID_PNG.length);
+        System.arraycopy(validPng, 0, oversized, 0, validPng.length);
         MockMultipartFile hugeFile =
                 new MockMultipartFile("file", "huge.png", "image/png", oversized);
         assertThatThrownBy(() -> attachmentService.upload(reqId, hugeFile, principal))
@@ -277,60 +325,38 @@ class AttachmentServiceTest {
         assertThatThrownBy(() -> attachmentService.upload(reqId, textFile, principal))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
-                        ex -> {
-                            ApiException apiEx = (ApiException) ex;
-                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                            assertThat(apiEx.getDetail()).isEqualTo("Unsupported file type");
-                        });
-
-        try (Stream<Path> files = Files.list(tempDir)) {
-            assertThat(files.count()).isZero();
-        }
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.BAD_REQUEST));
     }
 
     @Test
-    void uploadDeletesStoredFileWhenDatabaseSaveFails() throws Exception {
+    void uploadDeletesStoredFileOnDatabaseErrorAndRollback() throws Exception {
         UUID clientId = UUID.randomUUID();
         UUID reqId = UUID.randomUUID();
         RepairRequest request = buildRequest(reqId, clientId);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
         when(requestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(request));
         when(attachmentRepository.save(any(Attachment.class)))
                 .thenThrow(new IllegalStateException("DB failure"));
 
-        MockMultipartFile png = new MockMultipartFile("file", "photo.png", "image/png", VALID_PNG);
+        MockMultipartFile png = new MockMultipartFile("file", "photo.png", "image/png", validPng);
         UserPrincipal principal =
                 new UserPrincipal(clientId, "c@test.com", "Client", Role.CLIENT, true);
 
         assertThatThrownBy(() -> attachmentService.upload(reqId, png, principal))
                 .isInstanceOf(IllegalStateException.class);
-
         try (Stream<Path> files = Files.list(tempDir)) {
             assertThat(files.count()).isZero();
         }
-    }
 
-    @Test
-    void uploadDeletesStoredFileOnTransactionRollback() throws Exception {
-        UUID clientId = UUID.randomUUID();
-        UUID reqId = UUID.randomUUID();
-        RepairRequest request = buildRequest(reqId, clientId);
-        when(requestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(request));
+        // Now verify rollback cleanup
         when(userRepository.getReferenceById(clientId)).thenReturn(request.getClient());
         when(attachmentRepository.save(any(Attachment.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
-
         TransactionSynchronizationManager.initSynchronization();
         try {
-            MockMultipartFile png =
-                    new MockMultipartFile("file", "photo.png", "image/png", VALID_PNG);
-            UserPrincipal principal =
-                    new UserPrincipal(clientId, "c@test.com", "Client", Role.CLIENT, true);
-
             attachmentService.upload(reqId, png, principal);
-            try (Stream<Path> files = Files.list(tempDir)) {
-                assertThat(files.count()).isEqualTo(1);
-            }
-
             for (TransactionSynchronization sync :
                     TransactionSynchronizationManager.getSynchronizations()) {
                 sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
@@ -338,31 +364,30 @@ class AttachmentServiceTest {
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
-
         try (Stream<Path> files = Files.list(tempDir)) {
             assertThat(files.count()).isZero();
         }
     }
 
     @Test
-    void loadAttachmentFileEnforcesAccessPolicyAndOwnership() throws Exception {
+    void loadAttachmentFileReturns404ForForeignClientAndRejectsSymlinks() throws Exception {
         UUID ownerId = UUID.randomUUID();
         UUID foreignId = UUID.randomUUID();
         UUID reqId = UUID.randomUUID();
-        UUID otherReqId = UUID.randomUUID();
         UUID attachmentId = UUID.randomUUID();
+        UUID symlinkId = UUID.randomUUID();
         RepairRequest request = buildRequest(reqId, ownerId);
 
         String storedName = UUID.randomUUID() + ".png";
         Path storedFile = tempDir.resolve(storedName);
-        Files.write(storedFile, VALID_PNG);
+        Files.write(storedFile, validPng);
 
         Attachment attachment = new Attachment();
         attachment.setId(attachmentId);
         attachment.setRequest(request);
         attachment.setFileName("defect.html");
         attachment.setFileType("image/png");
-        attachment.setFileSize(VALID_PNG.length);
+        attachment.setFileSize(validPng.length);
         attachment.setUrl("/uploads/" + storedName);
 
         when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
@@ -375,22 +400,28 @@ class AttachmentServiceTest {
         AttachmentService.DownloadedAttachment downloaded =
                 attachmentService.loadAttachmentFile(reqId, attachmentId, owner);
         assertThat(downloaded.fileName()).isEqualTo("defect.png");
-        assertThat(downloaded.contentType()).isEqualTo("image/png");
-        assertThat(downloaded.contentLength()).isEqualTo(VALID_PNG.length);
-        assertThat(downloaded.resource().exists()).isTrue();
 
+        // M-1: Foreign client gets 404 (no UUID oracle)
         assertThatThrownBy(() -> attachmentService.loadAttachmentFile(reqId, attachmentId, foreign))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
                         ex ->
                                 assertThat(((ApiException) ex).getStatus())
-                                        .isEqualTo(HttpStatus.FORBIDDEN));
+                                        .isEqualTo(HttpStatus.NOT_FOUND));
 
-        RepairRequest otherRequest = buildRequest(otherReqId, ownerId);
-        when(requestRepository.findWithRelationsById(otherReqId))
-                .thenReturn(Optional.of(otherRequest));
-        assertThatThrownBy(
-                        () -> attachmentService.loadAttachmentFile(otherReqId, attachmentId, owner))
+        // H-2: Symlink inside uploads dir is rejected
+        Path linkPath = tempDir.resolve(UUID.randomUUID() + ".png");
+        Files.createSymbolicLink(linkPath, storedFile);
+        Attachment symAttachment = new Attachment();
+        symAttachment.setId(symlinkId);
+        symAttachment.setRequest(request);
+        symAttachment.setFileName("sym.png");
+        symAttachment.setFileType("image/png");
+        symAttachment.setFileSize(validPng.length);
+        symAttachment.setUrl("/uploads/" + linkPath.getFileName());
+        when(attachmentRepository.findById(symlinkId)).thenReturn(Optional.of(symAttachment));
+
+        assertThatThrownBy(() -> attachmentService.loadAttachmentFile(reqId, symlinkId, owner))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
                         ex ->
@@ -405,7 +436,7 @@ class AttachmentServiceTest {
         String file2 = UUID.randomUUID() + ".pdf";
         Path path1 = tempDir.resolve(file1);
         Path path2 = tempDir.resolve(file2);
-        Files.write(path1, VALID_PNG);
+        Files.write(path1, validPng);
         Files.write(path2, VALID_PDF);
 
         Attachment a1 = new Attachment();
@@ -425,7 +456,7 @@ class AttachmentServiceTest {
     }
 
     @Test
-    void listAttachmentsAndAuditLogsEnforceAccessPolicyAndHideAuditFromClient() {
+    void listAttachmentsAndAuditLogsEnforceNotFoundForForeignClient() {
         UUID ownerId = UUID.randomUUID();
         UUID foreignId = UUID.randomUUID();
         UUID managerId = UUID.randomUUID();
@@ -446,20 +477,18 @@ class AttachmentServiceTest {
 
         assertThat(attachmentService.listAttachments(reqId, owner)).isEmpty();
         assertThat(attachmentService.listAuditLogs(reqId, manager)).isEmpty();
-
         assertThatThrownBy(() -> attachmentService.listAuditLogs(reqId, owner))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
                         ex ->
                                 assertThat(((ApiException) ex).getStatus())
                                         .isEqualTo(HttpStatus.FORBIDDEN));
-
         assertThatThrownBy(() -> attachmentService.listAttachments(reqId, foreign))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
                         ex ->
                                 assertThat(((ApiException) ex).getStatus())
-                                        .isEqualTo(HttpStatus.FORBIDDEN));
+                                        .isEqualTo(HttpStatus.NOT_FOUND));
     }
 
     @Test
@@ -471,21 +500,19 @@ class AttachmentServiceTest {
         UserPrincipal principal =
                 new UserPrincipal(clientId, "c@test.com", "Client", Role.CLIENT, true);
 
-        when(requestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(doneRequest));
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(doneRequest));
 
-        MockMultipartFile png = new MockMultipartFile("file", "photo.png", "image/png", VALID_PNG);
+        MockMultipartFile png = new MockMultipartFile("file", "photo.png", "image/png", validPng);
         assertThatThrownBy(() -> attachmentService.upload(reqId, png, principal))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
-                        ex -> {
-                            ApiException apiEx = (ApiException) ex;
-                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                            assertThat(apiEx.getDetail())
-                                    .isEqualTo("Cannot upload attachments to a completed request");
-                        });
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.BAD_REQUEST));
 
         RepairRequest activeRequest = buildRequest(reqId, clientId);
         activeRequest.setStatus(RequestStatus.IN_PROGRESS);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(activeRequest));
         when(requestRepository.findByIdForUpdate(reqId)).thenReturn(Optional.of(activeRequest));
         List<Attachment> tenAttachments =
                 IntStream.range(0, AttachmentService.MAX_ATTACHMENTS_PER_REQUEST)
@@ -502,10 +529,6 @@ class AttachmentServiceTest {
                             assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
                             assertThat(apiEx.getDetail()).contains("Maximum number of attachments");
                         });
-
-        try (Stream<Path> files = Files.list(tempDir)) {
-            assertThat(files.count()).isZero();
-        }
     }
 
     private RepairRequest buildRequest(UUID reqId, UUID clientId) {

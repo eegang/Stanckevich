@@ -63,8 +63,8 @@ class DevSeedRunnerTest {
     }
 
     @Test
-    void seedsAllDemoEntitiesWithDeterministicIdsOnEmptyDatabase() {
-        when(passwordEncoder.encode("password123")).thenReturn("$2a$10$encoded");
+    void seedsAllDemoEntitiesWithNewDemoPasswordOnEmptyDatabase() {
+        when(passwordEncoder.encode("Stankevich2026!")).thenReturn("$2a$12$encoded");
         when(userRepository.findByEmail(anyString())).thenReturn(Optional.empty());
         when(userRepository.existsById(any(UUID.class))).thenReturn(false);
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -81,7 +81,7 @@ class DevSeedRunnerTest {
 
         runner.run(null);
 
-        verify(passwordEncoder, times(1)).encode("password123");
+        verify(passwordEncoder, times(1)).encode("Stankevich2026!");
         verify(userRepository, times(5)).save(any(User.class));
         verify(machineRepository, times(3)).save(any(Machine.class));
         verify(requestRepository, times(3)).save(any(RepairRequest.class));
@@ -91,13 +91,20 @@ class DevSeedRunnerTest {
     }
 
     @Test
-    void reusesExistingUsersByEmailEvenWithDifferentUuidAndSkipsExistingRecords() {
+    void upgradesLegacyPassword123HashAndReusesExistingUsers() {
         UUID customClient2Id = UUID.randomUUID();
-        User existingClient2 = buildUser(customClient2Id, "client2@test.com", Role.CLIENT);
-        User existingManager = buildUser(UUID.randomUUID(), "manager@test.com", Role.MANAGER);
-        User existingTech2 = buildUser(UUID.randomUUID(), "tech2@test.com", Role.TECHNICIAN);
-        User existingClient1 = buildUser(DevSeedRunner.CLIENT1_ID, "client@test.com", Role.CLIENT);
-        User existingTech1 = buildUser(DevSeedRunner.TECH1_ID, "tech1@test.com", Role.TECHNICIAN);
+        User existingClient2 =
+                buildUser(customClient2Id, "client2@test.com", Role.CLIENT, "$2a$10$legacy");
+        User existingManager =
+                buildUser(UUID.randomUUID(), "manager@test.com", Role.MANAGER, "$2a$12$modern");
+        User existingTech2 =
+                buildUser(UUID.randomUUID(), "tech2@test.com", Role.TECHNICIAN, "$2a$12$modern");
+        User existingClient1 =
+                buildUser(
+                        DevSeedRunner.CLIENT1_ID, "client@test.com", Role.CLIENT, "$2a$12$modern");
+        User existingTech1 =
+                buildUser(
+                        DevSeedRunner.TECH1_ID, "tech1@test.com", Role.TECHNICIAN, "$2a$12$modern");
 
         when(userRepository.findByEmail("client@test.com"))
                 .thenReturn(Optional.of(existingClient1));
@@ -107,6 +114,10 @@ class DevSeedRunnerTest {
         when(userRepository.findByEmail("tech2@test.com")).thenReturn(Optional.of(existingTech2));
         when(userRepository.findByEmail("client2@test.com"))
                 .thenReturn(Optional.of(existingClient2));
+        when(passwordEncoder.matches("password123", "$2a$10$legacy")).thenReturn(true);
+        when(passwordEncoder.matches("password123", "$2a$12$modern")).thenReturn(false);
+        when(passwordEncoder.encode("Stankevich2026!")).thenReturn("$2a$12$upgraded");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         when(machineRepository.findByOwnerIdAndSerialNumber(any(), anyString()))
                 .thenReturn(Optional.empty());
@@ -121,8 +132,8 @@ class DevSeedRunnerTest {
 
         runner.run(null);
 
-        verify(passwordEncoder, never()).encode(anyString());
-        verify(userRepository, never()).save(any());
+        verify(userRepository, times(1)).save(existingClient2);
+        assertThat(existingClient2.getPasswordHash()).isEqualTo("$2a$12$upgraded");
         verify(commentRepository, never()).save(any());
         verify(auditLogRepository, never()).save(any());
         verify(notificationRepository, never()).save(any());
@@ -154,12 +165,13 @@ class DevSeedRunnerTest {
         verify(userRepository, never()).save(any());
     }
 
-    private User buildUser(UUID id, String email, Role role) {
+    private User buildUser(UUID id, String email, Role role, String hash) {
         User u = new User();
         u.setId(id);
         u.setEmail(email);
         u.setFullName(email);
         u.setRole(role);
+        u.setPasswordHash(hash);
         u.setActive(true);
         return u;
     }

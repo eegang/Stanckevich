@@ -41,24 +41,32 @@ export function NotificationBell() {
   const [isLoading, setIsLoading] = useState(true);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(async (signal?: AbortSignal) => {
     setIsLoading(true);
     try {
-      const items = await notificationsApi.getAll();
+      const [items, count] = await Promise.all([
+        notificationsApi.getAll(signal),
+        notificationsApi.getUnreadCount(signal),
+      ]);
+      if (signal?.aborted) return;
       setNotifications(items);
-      setUnreadCount(items.filter((item) => !item.is_read).length);
+      if (typeof count === "number") {
+        setUnreadCount(count);
+      }
     } catch {
       // Ignore transient notification fetch failures
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) {
+        setIsLoading(false);
+      }
     }
   }, []);
 
-  const refreshUnreadCount = useCallback(async () => {
+  const refreshUnreadCount = useCallback(async (signal?: AbortSignal) => {
     if (document.visibilityState !== "visible") return;
     try {
-      const count = await notificationsApi.getUnreadCount();
-      if (typeof count === "number") {
+      const count = await notificationsApi.getUnreadCount(signal);
+      if (!signal?.aborted && typeof count === "number") {
         setUnreadCount(count);
       }
     } catch {
@@ -67,15 +75,21 @@ export function NotificationBell() {
   }, []);
 
   useEffect(() => {
-    void loadNotifications();
+    const controller = new AbortController();
+    void loadNotifications(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadNotifications]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const intervalId = window.setInterval(() => {
-      void refreshUnreadCount();
+      void refreshUnreadCount(controller.signal);
     }, UNREAD_POLL_INTERVAL_MS);
 
     return () => {
+      controller.abort();
       window.clearInterval(intervalId);
     };
   }, [refreshUnreadCount]);

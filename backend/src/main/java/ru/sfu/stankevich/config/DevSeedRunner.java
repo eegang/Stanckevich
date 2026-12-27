@@ -69,7 +69,8 @@ public class DevSeedRunner implements ApplicationRunner {
     static final UUID NOTIF2_ID = UUID.fromString("ffff2222-2222-2222-2222-222222222222");
     static final UUID NOTIF3_ID = UUID.fromString("ffff3333-3333-3333-3333-333333333333");
 
-    private static final String DEMO_PASSWORD = "password123";
+    static final String DEMO_PASSWORD = "Stankevich2026!";
+    private static final String LEGACY_DEMO_PASSWORD = "password123";
 
     private final UserRepository userRepository;
     private final MachineRepository machineRepository;
@@ -281,7 +282,13 @@ public class DevSeedRunner implements ApplicationRunner {
             Supplier<String> passwordHashSupplier) {
         Optional<User> existing = userRepository.findByEmail(email);
         if (existing.isPresent()) {
-            return existing.get();
+            User user = existing.get();
+            if (user.getPasswordHash() != null
+                    && passwordEncoder.matches(LEGACY_DEMO_PASSWORD, user.getPasswordHash())) {
+                user.setPasswordHash(passwordHashSupplier.get());
+                return userRepository.save(user);
+            }
+            return user;
         }
 
         User user = new User();

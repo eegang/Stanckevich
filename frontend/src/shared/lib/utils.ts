@@ -47,6 +47,10 @@ const RFC9457_TRANSLATIONS: Array<[RegExp, string]> = [
     /^Request was modified by another user$/i,
     "Заявка была изменена другим пользователем. Данные обновлены — повторите действие.",
   ],
+  [
+    /^Resource was modified concurrently/i,
+    "Данные были изменены другим пользователем. Обновите страницу и повторите действие.",
+  ],
   [/^Only clients can create requests$/i, "Создавать заявки может только клиент"],
   [/^Too many requests/i, "Слишком много запросов. Повторите попытку позже"],
   [
@@ -56,15 +60,110 @@ const RFC9457_TRANSLATIONS: Array<[RegExp, string]> = [
   [/^Cannot modify a completed request/i, "Нельзя изменять завершённую заявку"],
   [/^Maximum number of attachments/i, "Превышено максимальное количество вложений к заявке"],
   [
+    /^Managers cannot disable their own account$/i,
+    "Нельзя заблокировать собственную учётную запись",
+  ],
+  [/^Managers cannot change their own role$/i, "Нельзя изменить собственную роль"],
+  [
     /^Cannot (deactivate|demote|disable) yourself/i,
     "Нельзя деактивировать или понизить собственную учётную запись",
+  ],
+  [
+    /^Cannot demote or deactivate the last active manager$/i,
+    "Нельзя понизить или заблокировать последнего активного менеджера",
   ],
   [
     /^Cannot (deactivate|demote) the last active manager/i,
     "Нельзя удалить или заблокировать последнего активного менеджера",
   ],
+  [
+    /^Cannot deactivate or demote technician with active requests$/i,
+    "Нельзя заблокировать или понизить техника, у которого есть активные заявки",
+  ],
+  [/^Technician must be assigned/i, "Сначала назначьте техника на заявку"],
+  [
+    /^Machine with this serial number already exists/i,
+    "Станок с таким серийным номером уже зарегистрирован с другим названием или типом",
+  ],
+  [/^Report date range cannot exceed 366 days$/i, "Период отчёта не может превышать 366 дней"],
   [/^Date range cannot exceed/i, "Период отчёта не может превышать 366 дней"],
+  [/^CSRF /i, "Ошибка проверки безопасности (CSRF). Обновите страницу и повторите действие."],
+  [
+    /^Password .*72 (?:UTF-8 )?bytes/i,
+    "Пароль превышает максимально допустимую длину (72 байта UTF-8)",
+  ],
+  [
+    /^Password must/i,
+    "Пароль должен быть не короче 12 символов, без пробелов по краям и содержать минимум 3 категории символов (заглавные, строчные, цифры, спецсимволы)",
+  ],
+  [
+    /^User was modified by another user$/i,
+    "Данные пользователя были изменены другим администратором. Обновите страницу",
+  ],
+  [
+    /^Managers must use change-password for their own account$/i,
+    "Для смены собственного пароля используйте «Сменить пароль» в меню профиля",
+  ],
+  [/^Current password is incorrect$/i, "Текущий пароль указан неверно"],
 ];
+
+export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MAX_UTF8_BYTES = 72;
+
+const WEAK_EXACT_PASSWORDS = new Set([
+  "password123",
+  "password1234",
+  "password12345",
+  "admin1234567",
+  "admin12345678",
+  "qwerty123456",
+  "123456789012",
+  "stankevich123",
+  "letmein12345",
+  "welcome12345",
+]);
+
+const WEAK_PASSWORD_MARKERS = [
+  "change_me",
+  "change-me",
+  "changeme",
+  "password",
+  "qwerty",
+  "123456",
+  "admin123",
+];
+
+export function getUtf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+export function validatePasswordStrength(password: string): string | null {
+  if (!password) return "Пароль обязателен";
+  if (password.trim() !== password) return "Пароль не должен начинаться или заканчиваться пробелом";
+  if (password.length < PASSWORD_MIN_LENGTH) {
+    return `Минимум ${PASSWORD_MIN_LENGTH} символов`;
+  }
+  if (getUtf8ByteLength(password) > PASSWORD_MAX_UTF8_BYTES) {
+    return `Максимум ${PASSWORD_MAX_UTF8_BYTES} байта UTF-8 (для кириллицы — около 36 символов)`;
+  }
+  const hasLower = /[a-zа-яё]/.test(password);
+  const hasUpper = /[A-ZА-ЯЁ]/.test(password);
+  const hasDigit = /\d/.test(password);
+  const hasSymbol = /[^a-zA-Zа-яА-ЯёЁ\d\s]/.test(password);
+  const classes =
+    (hasUpper ? 1 : 0) + (hasLower ? 1 : 0) + (hasDigit ? 1 : 0) + (hasSymbol ? 1 : 0);
+  if (classes < 3) {
+    return "Пароль должен содержать минимум 3 категории символов: заглавные, строчные, цифры, спецсимволы";
+  }
+  const lower = password.toLowerCase();
+  if (WEAK_EXACT_PASSWORDS.has(lower)) {
+    return "Слишком простой или распространённый пароль";
+  }
+  if (WEAK_PASSWORD_MARKERS.some((marker) => lower.includes(marker))) {
+    return "Пароль содержит недопустимое словарное или шаблонное сочетание";
+  }
+  return null;
+}
 
 const SAFE_EXTENSION_BY_MIME: Record<string, string> = {
   "image/jpeg": ".jpg",
@@ -91,11 +190,22 @@ export function formatLocalDateInput(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function formatLocalDateRangeBoundary(dateStr: string, endOfDay: boolean): string {
+export function formatLocalDateRangeBoundary(dateStr: string, endOfDay: boolean): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return null;
+  }
   const [year, month, day] = dateStr.split("-").map(Number);
   const date = endOfDay
     ? new Date(year, month - 1, day, 23, 59, 59, 999)
     : new Date(year, month - 1, day, 0, 0, 0, 0);
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
   return date.toISOString();
 }
 
@@ -113,11 +223,19 @@ export function formatStatusLabel(status?: string): string {
 
 export function getSafeCallbackUrl(
   callbackUrl: string | null | undefined,
-  fallback: string
+  fallback: string,
+  role?: string
 ): string {
   if (!callbackUrl) return fallback;
   const trimmed = callbackUrl.trim();
   if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    return fallback;
+  }
+  const pathOnly = trimmed.split(/[?#]/, 1)[0];
+  if (pathOnly === "/login" || pathOnly === "/register") {
+    return fallback;
+  }
+  if (role && !pathOnly.startsWith(`/${role}/`) && pathOnly !== `/${role}`) {
     return fallback;
   }
   return trimmed;

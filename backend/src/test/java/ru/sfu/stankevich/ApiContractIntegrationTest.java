@@ -13,8 +13,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.UUID;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -23,19 +28,25 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import ru.sfu.stankevich.repository.SystemAuditLogRepository;
 
 class ApiContractIntegrationTest extends AbstractIntegrationTest {
 
+    private static final String DEMO_PASSWORD = "Stankevich2026!";
     private static final String SESSION_COOKIE = "stankevich_session";
     private static final String XSRF_COOKIE = "XSRF-TOKEN";
     private static final String XSRF_HEADER = "X-XSRF-TOKEN";
 
-    private static final byte[] VALID_PNG_HEADER =
-            new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    private static final byte[] VALID_PNG_BYTES = createValidPng();
+    private static final byte[] VALID_PDF_BYTES =
+            "%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
+                    .getBytes(StandardCharsets.UTF_8);
 
     @Autowired private MockMvc mockMvc;
 
     @Autowired private ObjectMapper objectMapper;
+
+    @Autowired private SystemAuditLogRepository systemAuditLogRepository;
 
     @Test
     void healthOpenApiAndMvcErrorCodesWorkCorrectly() throws Exception {
@@ -47,18 +58,21 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/v3/api-docs").contextPath("/api"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.openapi").exists())
-                .andExpect(jsonPath("$.paths").exists());
+                .andExpect(jsonPath("$.paths").exists())
+                .andExpect(jsonPath("$.info.version").value("1.1.0"));
 
-        AuthSession manager = loginAndGetSession("manager@test.com", "password123");
+        AuthSession manager = loginAndGetSession("manager@test.com", DEMO_PASSWORD);
 
         // H1: Non-existent route -> 404 (not 500)
         mockMvc.perform(withSession(get("/api/nonexistent-endpoint").contextPath("/api"), manager))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
 
-        // H1: Unsupported HTTP method -> 405 (not 500)
+        // H1 & P3: Unsupported HTTP method -> 405 with Allow header
         mockMvc.perform(withCsrf(delete("/api/health").contextPath("/api"), manager))
                 .andExpect(status().isMethodNotAllowed())
+                .andExpect(status().is(405))
+                .andExpect(header().exists(HttpHeaders.ALLOW))
                 .andExpect(jsonPath("$.status").value(405));
 
         // H1: Unsupported media type -> 415 (not 500)
@@ -72,11 +86,15 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void cookieOnlyAuthCsrfRevocationUserManagementAndMinimalTechnicians() throws Exception {
+    void cookieOnlyAuthCsrfRevocationPasswordLifecycleAndUserAudit() throws Exception {
         // Unauthenticated -> 401
         mockMvc.perform(get("/api/auth/me").contextPath("/api"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").isNotEmpty());
+
+        // H-6: Unauthenticated logout still returns 204 and clears cookies
+        mockMvc.perform(post("/api/auth/logout").contextPath("/api"))
+                .andExpect(status().isNoContent());
 
         // Wrong password -> 401
         mockMvc.perform(
@@ -90,10 +108,11 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").value("Invalid credentials"));
 
-        // S1: Cookie-only login returns user without token field, sets HttpOnly cookie + XSRF
-        AuthSession manager = loginAndGetSession("manager@test.com", "password123");
-        AuthSession tech = loginAndGetSession("tech1@test.com", "password123");
-        AuthSession client = loginAndGetSession("client@test.com", "password123");
+        // S1: Cookie-only login returns user without token field, sets HttpOnly cookie + signed
+        // XSRF
+        AuthSession manager = loginAndGetSession("manager@test.com", DEMO_PASSWORD);
+        AuthSession tech = loginAndGetSession("tech1@test.com", DEMO_PASSWORD);
+        AuthSession client = loginAndGetSession("client@test.com", DEMO_PASSWORD);
 
         // S1: Authorization: Bearer header is NOT accepted (strictly cookie-only)
         mockMvc.perform(
@@ -112,7 +131,23 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.role").value("client"))
                 .andExpect(jsonPath("$.is_active").value(true));
 
-        // P1/S1: Registering with role=manager yields role=client, sets cookies, NO token in JSON
+        // H-7: Weak password rejected on registration (422)
+        mockMvc.perform(
+                        post("/api/auth/register")
+                                .contextPath("/api")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                {
+                                  "email": "weak@test.com",
+                                  "password": "password123",
+                                  "full_name": "Weak User"
+                                }
+                                """))
+                .andExpect(status().isUnprocessableEntity());
+
+        // P1/S1/H-7: Registering with role=manager yields role=client, sets cookies, NO token in
+        // JSON
         MvcResult regRes =
                 mockMvc.perform(
                                 post("/api/auth/register")
@@ -122,7 +157,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                                 """
                                 {
                                   "email": "attacker@test.com",
-                                  "password": "password123",
+                                  "password": "StrongPass2026!",
                                   "full_name": "Test User",
                                   "company_name": "Test Co",
                                   "role": "manager"
@@ -135,15 +170,38 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
 
         AuthSession regSession = extractSession(regRes);
 
+        // H-7: Change own password rotates session + signed CSRF cookie and revokes old cookie
+        MvcResult changePwdRes =
+                mockMvc.perform(
+                                withCsrf(
+                                        post("/api/auth/change-password")
+                                                .contextPath("/api")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(
+                                                        """
+                                {
+                                  "current_password": "StrongPass2026!",
+                                  "new_password": "NewStrongPass2026!"
+                                }
+                                """),
+                                        regSession))
+                        .andExpect(status().isNoContent())
+                        .andReturn();
+        AuthSession rotatedSession = extractSessionWithoutJson(changePwdRes);
+
+        // Old cookie is immediately revoked (401)
+        mockMvc.perform(withSession(get("/api/auth/me").contextPath("/api"), regSession))
+                .andExpect(status().isUnauthorized());
+
         // S1: Logout without CSRF header rejected -> 403
-        mockMvc.perform(withSession(post("/api/auth/logout").contextPath("/api"), regSession))
+        mockMvc.perform(withSession(post("/api/auth/logout").contextPath("/api"), rotatedSession))
                 .andExpect(status().isForbidden());
 
         // S1: Logout with CSRF succeeds (204) and immediately revokes the cookie (401 on reuse!)
-        mockMvc.perform(withCsrf(post("/api/auth/logout").contextPath("/api"), regSession))
+        mockMvc.perform(withCsrf(post("/api/auth/logout").contextPath("/api"), rotatedSession))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(withSession(get("/api/auth/me").contextPath("/api"), regSession))
+        mockMvc.perform(withSession(get("/api/auth/me").contextPath("/api"), rotatedSession))
                 .andExpect(status().isUnauthorized());
 
         // Duplicate email registration must return 409 Conflict
@@ -155,7 +213,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                         """
                                 {
                                   "email": "attacker@test.com",
-                                  "password": "password123",
+                                  "password": "StrongPass2026!",
                                   "full_name": "Test User"
                                 }
                                 """))
@@ -193,7 +251,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$[0].email").doesNotExist())
                 .andExpect(jsonPath("$[0].phone").doesNotExist());
 
-        // H3 & S11 & S1: Manager creates a new user, user logs in, manager deactivates -> revoked!
+        // H3 & S11 & H-7 & P3: Manager creates user, resets password, checks audit, deactivates
         mockMvc.perform(
                         withCsrf(
                                 post("/api/users")
@@ -203,7 +261,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                                 """
                                 {
                                   "email": "blocked@test.com",
-                                  "password": "password123",
+                                  "password": "StrongPass2026!",
                                   "full_name": "Client Attempt",
                                   "role": "technician"
                                 }
@@ -221,7 +279,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                                         """
                                 {
                                   "email": "newtech@test.com",
-                                  "password": "password123",
+                                  "password": "StrongPass2026!",
                                   "full_name": "Новый Техник",
                                   "role": "technician",
                                   "phone": "+7-900-000-00-00"
@@ -231,6 +289,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                         .andExpect(status().isCreated())
                         .andExpect(jsonPath("$.role").value("technician"))
                         .andExpect(jsonPath("$.is_active").value(true))
+                        .andExpect(jsonPath("$.version").value(0))
                         .andReturn();
 
         String createdUserId =
@@ -239,22 +298,50 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                         .get("id")
                         .asText();
 
-        AuthSession newTechSession = loginAndGetSession("newtech@test.com", "password123");
+        AuthSession newTechSession = loginAndGetSession("newtech@test.com", "StrongPass2026!");
 
+        // H-7: Manager resets password -> old cookie revoked immediately
+        mockMvc.perform(
+                        withCsrf(
+                                post("/api/users/" + createdUserId + "/reset-password")
+                                        .contextPath("/api")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content("{\"new_password\":\"ResetStrong2026!\"}"),
+                                manager))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(withSession(get("/api/auth/me").contextPath("/api"), newTechSession))
+                .andExpect(status().isUnauthorized());
+
+        AuthSession resetTechSession = loginAndGetSession("newtech@test.com", "ResetStrong2026!");
+
+        // Deactivate and demote user (no active requests on newtech)
         mockMvc.perform(
                         withCsrf(
                                 patch("/api/users/" + createdUserId)
                                         .contextPath("/api")
                                         .contentType(MediaType.APPLICATION_JSON)
-                                        .content("{\"is_active\":false,\"role\":\"client\"}"),
+                                        .content(
+                                                "{\"is_active\":false,\"role\":\"client\",\"version\":1}"),
                                 manager))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.is_active").value(false))
-                .andExpect(jsonPath("$.role").value("client"));
+                .andExpect(jsonPath("$.role").value("client"))
+                .andExpect(jsonPath("$.version").value(2));
 
         // S1: Existing cookie immediately revoked after deactivation/role change
-        mockMvc.perform(withSession(get("/api/auth/me").contextPath("/api"), newTechSession))
+        mockMvc.perform(withSession(get("/api/auth/me").contextPath("/api"), resetTechSession))
                 .andExpect(status().isUnauthorized());
+
+        // P3: GET /users/audit allowed for manager (sees password_reset/user_created/user_updated)
+        mockMvc.perform(withSession(get("/api/users/audit").contextPath("/api"), client))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(withSession(get("/api/users/audit").contextPath("/api"), manager))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.length()")
+                                .value(org.hamcrest.Matchers.greaterThanOrEqualTo(3)));
 
         // L2: Disabled account login returns unified 401 Invalid credentials (not 403)
         mockMvc.perform(
@@ -263,12 +350,12 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
                                         """
-                                {"email":"newtech@test.com","password":"password123"}
+                                {"email":"newtech@test.com","password":"ResetStrong2026!"}
                                 """))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").value("Invalid credentials"));
 
-        // Manager cannot disable or demote self
+        // Manager cannot disable or demote self or reset own password via admin endpoint
         mockMvc.perform(
                         withCsrf(
                                 patch("/api/users/22222222-2222-2222-2222-222222222222")
@@ -277,14 +364,26 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                         .content("{\"is_active\":false}"),
                                 manager))
                 .andExpect(status().isBadRequest());
+
+        mockMvc.perform(
+                        withCsrf(
+                                post("/api/users/22222222-2222-2222-2222-222222222222/reset-password")
+                                        .contextPath("/api")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content("{\"new_password\":\"ResetStrong2026!\"}"),
+                                manager))
+                .andExpect(status().isBadRequest())
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value("Managers must use change-password for their own account"));
     }
 
     @Test
-    void fullRequestLifecycleAndSecurityAuditHardeningChecks() throws Exception {
-        AuthSession client = loginAndGetSession("client@test.com", "password123");
-        AuthSession manager = loginAndGetSession("manager@test.com", "password123");
-        AuthSession tech1 = loginAndGetSession("tech1@test.com", "password123");
-        AuthSession tech2 = loginAndGetSession("tech2@test.com", "password123");
+    void fullRequestLifecycleAndRound4SecurityAuditHardeningChecks() throws Exception {
+        AuthSession client = loginAndGetSession("client@test.com", DEMO_PASSWORD);
+        AuthSession manager = loginAndGetSession("manager@test.com", DEMO_PASSWORD);
+        AuthSession tech1 = loginAndGetSession("tech1@test.com", DEMO_PASSWORD);
+        AuthSession tech2 = loginAndGetSession("tech2@test.com", DEMO_PASSWORD);
 
         String tech1Id = "33333333-3333-3333-3333-333333333333";
 
@@ -372,7 +471,26 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                 client))
                 .andExpect(status().isConflict());
 
-        // Reuse same serial_number without unique constraint error
+        // H-4: Existing serial_number with DIFFERENT name/type -> 409 Conflict
+        mockMvc.perform(
+                        withCsrf(
+                                post("/api/requests")
+                                        .contextPath("/api")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                {
+                                  "machine_name": "Совсем другой станок",
+                                  "machine_type": "Фрезерный",
+                                  "serial_number": "SN-16K20-001",
+                                  "description": "Ошибка серийника",
+                                  "contact_person": "Петров Алексей"
+                                }
+                                """),
+                                client))
+                .andExpect(status().isConflict());
+
+        // Reuse same serial_number with matching name/type succeeds
         mockMvc.perform(
                         withCsrf(
                                 post("/api/requests")
@@ -392,13 +510,14 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isCreated());
 
         // Optional serial_number (null)
-        mockMvc.perform(
-                        withCsrf(
-                                post("/api/requests")
-                                        .contextPath("/api")
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(
-                                                """
+        MvcResult deletableRes =
+                mockMvc.perform(
+                                withCsrf(
+                                        post("/api/requests")
+                                                .contextPath("/api")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(
+                                                        """
                                 {
                                   "machine_name": "Пресс гидравлический",
                                   "machine_type": "Пресс",
@@ -406,9 +525,27 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                   "contact_person": "Петров Алексей"
                                 }
                                 """),
-                                client))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.serial_number").value(org.hamcrest.Matchers.nullValue()));
+                                        client))
+                        .andExpect(status().isCreated())
+                        .andExpect(
+                                jsonPath("$.serial_number")
+                                        .value(org.hamcrest.Matchers.nullValue()))
+                        .andReturn();
+        String deletableRequestId =
+                objectMapper
+                        .readTree(deletableRes.getResponse().getContentAsString())
+                        .get("id")
+                        .asText();
+
+        // M-2.3: Cannot transition unassigned NEW -> IN_PROGRESS without assigning a technician
+        mockMvc.perform(
+                        withCsrf(
+                                post("/api/requests/" + requestId + "/status")
+                                        .contextPath("/api")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content("{\"status\":\"in_progress\",\"version\":0}"),
+                                manager))
+                .andExpect(status().isBadRequest());
 
         // Manager unread-count returns bare number >= 3 and /notifications respects SQL limit (M3)
         MvcResult unreadRes =
@@ -428,7 +565,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1));
 
-        // 2. S5: /requests/report restricted to MANAGER only; 403 for CLIENT/TECHNICIAN
+        // 2. S5 & H-3: /requests/report restricted to MANAGER; returns truncated + returned_count
         mockMvc.perform(withSession(get("/api/requests/report").contextPath("/api"), client))
                 .andExpect(status().isForbidden());
 
@@ -437,8 +574,11 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
 
         mockMvc.perform(withSession(get("/api/requests/report").contextPath("/api"), manager))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(3)))
+                .andExpect(jsonPath("$.truncated").value(false))
                 .andExpect(
-                        jsonPath("$.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(3)));
+                        jsonPath("$.returned_count")
+                                .value(org.hamcrest.Matchers.greaterThanOrEqualTo(3)));
 
         // List, search (including machine_type & unassigned filter), workload, stats, and P5
         mockMvc.perform(
@@ -531,6 +671,21 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                         .get("version")
                         .asLong();
 
+        // M-2.2: Cannot deactivate technician who has active (in_progress) requests
+        mockMvc.perform(
+                        withCsrf(
+                                patch("/api/users/" + tech1Id)
+                                        .contextPath("/api")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content("{\"is_active\":false}"),
+                                manager))
+                .andExpect(status().isBadRequest())
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value(
+                                        "Cannot deactivate or demote technician with active"
+                                                + " requests"));
+
         // M1: Stale version on PATCH returns 409 Conflict
         mockMvc.perform(
                         withCsrf(
@@ -542,10 +697,23 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("Request was modified by another user"));
 
-        // L2: Unassigned tech2 gets 404 (not 403, preventing UUID existence probing)
+        // L2 & M-1: Unassigned tech2 gets 404 on request, attachments, comments, and download
         mockMvc.perform(withSession(get("/api/requests/" + requestId).contextPath("/api"), tech2))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Request not found"));
+
+        mockMvc.perform(
+                        withSession(
+                                get("/api/requests/" + requestId + "/attachments")
+                                        .contextPath("/api"),
+                                tech2))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(
+                        withSession(
+                                get("/api/requests/" + requestId + "/comments").contextPath("/api"),
+                                tech2))
+                .andExpect(status().isNotFound());
 
         // P3: PATCH cannot bypass state machine
         mockMvc.perform(
@@ -631,7 +799,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].body").value("Приступили к диагностике"));
 
-        // 5. H1 missing part -> 400; S8 polyglot .html filename normalized to .pdf; auth download
+        // 5. H1 missing part -> 400; H-2 polyglot PDF rejected; valid PDF & re-encoded PNG accepted
         mockMvc.perform(
                         withCsrf(
                                 multipart("/api/requests/" + requestId + "/upload")
@@ -640,24 +808,34 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
 
-        MockMultipartFile polyglotPdf =
+        MockMultipartFile activePdf =
                 new MockMultipartFile(
                         "file",
-                        "act.html",
+                        "evil.pdf",
                         "application/pdf",
-                        "%PDF-1.7<html><script>alert(1)</script></html>"
+                        "%PDF-1.7\n/JavaScript (alert(1))\n%%EOF\n"
                                 .getBytes(StandardCharsets.UTF_8));
         mockMvc.perform(
                         withCsrf(
                                 multipart("/api/requests/" + requestId + "/upload")
-                                        .file(polyglotPdf)
+                                        .file(activePdf)
+                                        .contextPath("/api"),
+                                client))
+                .andExpect(status().isBadRequest());
+
+        MockMultipartFile cleanPdf =
+                new MockMultipartFile("file", "act.html", "application/pdf", VALID_PDF_BYTES);
+        mockMvc.perform(
+                        withCsrf(
+                                multipart("/api/requests/" + requestId + "/upload")
+                                        .file(cleanPdf)
                                         .contextPath("/api"),
                                 client))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.file_name").value("act.pdf"));
 
         MockMultipartFile pngFile =
-                new MockMultipartFile("file", "photo.png", "image/png", VALID_PNG_HEADER);
+                new MockMultipartFile("file", "photo.png", "image/png", VALID_PNG_BYTES);
         MvcResult uploadRes =
                 mockMvc.perform(
                                 withCsrf(
@@ -686,9 +864,9 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api" + uploadedUrl).contextPath("/api"))
                 .andExpect(status().isUnauthorized());
 
-        // Foreign technician download -> 403
+        // M-1: Foreign technician download -> 404 (not 403)
         mockMvc.perform(withSession(get("/api" + uploadedUrl).contextPath("/api"), tech2))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
 
         // Authorized client download -> 200 with security headers
         mockMvc.perform(withSession(get("/api" + uploadedUrl).contextPath("/api"), client))
@@ -808,6 +986,23 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                         jsonPath("$.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(7)))
                 .andExpect(jsonPath("$[0].actor.full_name").isNotEmpty());
 
+        // H-1: Delete request writes immutable SystemAuditLog snapshot
+        mockMvc.perform(
+                        withCsrf(
+                                delete("/api/requests/" + deletableRequestId).contextPath("/api"),
+                                manager))
+                .andExpect(status().isNoContent());
+
+        assertThat(
+                        systemAuditLogRepository.findAllByEntityTypeAndEntityIdOrderByCreatedAtDesc(
+                                "repair_request", UUID.fromString(deletableRequestId)))
+                .hasSize(1)
+                .allSatisfy(
+                        log -> {
+                            assertThat(log.getAction()).isEqualTo("request_deleted");
+                            assertThat(log.getSnapshot()).contains("Пресс гидравлический");
+                        });
+
         // Mark all notifications read
         mockMvc.perform(withCsrf(post("/api/notifications/read-all").contextPath("/api"), manager))
                 .andExpect(status().isOk())
@@ -841,6 +1036,18 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
     }
 
     private AuthSession extractSession(MvcResult result) {
+        AuthSession session = extractSessionWithoutJson(result);
+        JsonNode json;
+        try {
+            json = objectMapper.readTree(result.getResponse().getContentAsString());
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+        assertThat(json.has("token")).isFalse();
+        return session;
+    }
+
+    private AuthSession extractSessionWithoutJson(MvcResult result) {
         List<String> setCookies = result.getResponse().getHeaders(HttpHeaders.SET_COOKIE);
         Cookie sessionCookie = null;
         Cookie xsrfCookie = null;
@@ -862,13 +1069,6 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
         }
         assertThat(sessionCookie).isNotNull();
         assertThat(xsrfCookie).isNotNull();
-        JsonNode json;
-        try {
-            json = objectMapper.readTree(result.getResponse().getContentAsString());
-        } catch (Exception ex) {
-            throw new IllegalStateException(ex);
-        }
-        assertThat(json.has("token")).isFalse();
         return new AuthSession(sessionCookie, xsrfCookie);
     }
 
@@ -881,6 +1081,17 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
             MockHttpServletRequestBuilder builder, AuthSession session) {
         return builder.cookie(session.sessionCookie(), session.xsrfCookie())
                 .header(XSRF_HEADER, session.xsrfCookie().getValue());
+    }
+
+    private static byte[] createValidPng() {
+        try {
+            BufferedImage img = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(img, "png", out);
+            return out.toByteArray();
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to generate test PNG", ex);
+        }
     }
 
     private record AuthSession(Cookie sessionCookie, Cookie xsrfCookie) {}

@@ -1,6 +1,7 @@
 import { useMemo, useState, type ElementType, type ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
+  KeyRound,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -11,8 +12,11 @@ import {
   X,
 } from "lucide-react";
 import { NotificationBell } from "../../shared/ui/NotificationBell";
+import { Button } from "../../shared/ui/Button";
+import { Input } from "../../shared/ui/Input";
+import { Modal } from "../../shared/ui/Modal";
 import { ROLE_LABEL } from "../../shared/lib/constants";
-import { cn } from "../../shared/lib/utils";
+import { cn, extractApiError, validatePasswordStrength } from "../../shared/lib/utils";
 import { authApi } from "../../services/api";
 import { useAuth } from "../../features/auth/model/auth";
 
@@ -44,6 +48,21 @@ export function AppLayout({ children }: { children?: ReactNode }) {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [logoutWarning, setLogoutWarning] = useState("");
+  const [logoutLoading, setLogoutLoading] = useState(false);
+
+  const [pwdModalOpen, setPwdModalOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwdErrors, setPwdErrors] = useState<{
+    current?: string;
+    next?: string;
+    confirm?: string;
+  }>({});
+  const [pwdSubmitError, setPwdSubmitError] = useState("");
+  const [pwdSuccess, setPwdSuccess] = useState(false);
+  const [pwdLoading, setPwdLoading] = useState(false);
 
   const items = useMemo(() => (user ? navMap[user.role] || [] : []), [user]);
 
@@ -52,9 +71,74 @@ export function AppLayout({ children }: { children?: ReactNode }) {
   }
 
   const handleLogout = async () => {
-    await authApi.logout().catch(() => {});
+    setLogoutWarning("");
+    setLogoutLoading(true);
+    try {
+      await authApi.logout();
+      logout();
+      navigate("/login", { replace: true });
+    } catch (error) {
+      const status =
+        typeof error === "object" && error !== null && "response" in error
+          ? (error as { response?: { status?: number } }).response?.status
+          : undefined;
+      if (status === 401) {
+        logout();
+        navigate("/login", { replace: true });
+        return;
+      }
+      setLogoutWarning(
+        "Не удалось подтвердить завершение сессии на сервере. Повторите выход или выполните локальный выход."
+      );
+    } finally {
+      setLogoutLoading(false);
+    }
+  };
+
+  const forceLocalLogout = () => {
+    setLogoutWarning("");
     logout();
     navigate("/login", { replace: true });
+  };
+
+  const closePwdModal = () => {
+    setPwdModalOpen(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPwdErrors({});
+    setPwdSubmitError("");
+    setPwdSuccess(false);
+  };
+
+  const handleChangePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setPwdSubmitError("");
+    setPwdSuccess(false);
+
+    const nextErrors: typeof pwdErrors = {};
+    if (!currentPassword) nextErrors.current = "Введите текущий пароль";
+    const strengthError = validatePasswordStrength(newPassword);
+    if (strengthError) nextErrors.next = strengthError;
+    if (newPassword !== confirmPassword) nextErrors.confirm = "Пароли не совпадают";
+    setPwdErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setPwdLoading(true);
+    try {
+      await authApi.changePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwdSuccess(true);
+    } catch (error) {
+      setPwdSubmitError(extractApiError(error, "Не удалось сменить пароль"));
+    } finally {
+      setPwdLoading(false);
+    }
   };
 
   return (
@@ -99,18 +183,54 @@ export function AppLayout({ children }: { children?: ReactNode }) {
           })}
         </nav>
 
-        <div className="px-3 py-4 border-t border-neutral-200 space-y-3">
+        <div className="px-3 py-4 border-t border-neutral-200 space-y-2">
           <div className="px-3">
             <p className="text-sm font-medium text-neutral-900 truncate">{user.full_name}</p>
             <p className="text-xs text-neutral-500 truncate">{user.email}</p>
           </div>
+          {logoutWarning && (
+            <div
+              role="alert"
+              className="mx-1 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 space-y-2"
+            >
+              <p>{logoutWarning}</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="font-medium underline hover:text-amber-950"
+                >
+                  Повторить
+                </button>
+                <button
+                  type="button"
+                  onClick={forceLocalLogout}
+                  className="font-medium text-red-700 underline hover:text-red-900"
+                >
+                  Выйти локально
+                </button>
+              </div>
+            </div>
+          )}
           <button
             type="button"
+            onClick={() => {
+              setSidebarOpen(false);
+              setPwdModalOpen(true);
+            }}
+            className="flex items-center gap-2 px-3 py-2 text-sm text-neutral-600 hover:text-neutral-900 transition-colors w-full rounded-lg hover:bg-neutral-100"
+          >
+            <KeyRound className="h-4 w-4" />
+            Сменить пароль
+          </button>
+          <button
+            type="button"
+            disabled={logoutLoading}
             onClick={() => void handleLogout()}
-            className="flex items-center gap-2 px-3 py-2 text-sm text-neutral-500 hover:text-red-600 transition-colors w-full rounded-lg hover:bg-red-50"
+            className="flex items-center gap-2 px-3 py-2 text-sm text-neutral-500 hover:text-red-600 transition-colors w-full rounded-lg hover:bg-red-50 disabled:opacity-50"
           >
             <LogOut className="h-4 w-4" />
-            Выйти
+            {logoutLoading ? "Выход..." : "Выйти"}
           </button>
         </div>
       </aside>
@@ -141,6 +261,65 @@ export function AppLayout({ children }: { children?: ReactNode }) {
 
         <main className="flex-1 p-4 lg:p-8 overflow-auto">{children ?? <Outlet />}</main>
       </div>
+
+      <Modal open={pwdModalOpen} onClose={closePwdModal} title="Сменить пароль" size="sm">
+        <form onSubmit={handleChangePassword} className="space-y-3">
+          {pwdSubmitError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+            >
+              {pwdSubmitError}
+            </div>
+          )}
+          {pwdSuccess && (
+            <div
+              role="status"
+              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+            >
+              Пароль успешно изменён. Все остальные сессии завершены.
+            </div>
+          )}
+
+          <Input
+            id="current_password"
+            type="password"
+            label="Текущий пароль"
+            value={currentPassword}
+            onChange={(event) => setCurrentPassword(event.target.value)}
+            error={pwdErrors.current}
+            autoComplete="current-password"
+          />
+          <Input
+            id="new_password"
+            type="password"
+            label="Новый пароль"
+            placeholder="Минимум 12 символов (A-z, 0-9)"
+            value={newPassword}
+            onChange={(event) => setNewPassword(event.target.value)}
+            error={pwdErrors.next}
+            autoComplete="new-password"
+          />
+          <Input
+            id="confirm_new_password"
+            type="password"
+            label="Подтверждение нового пароля"
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+            error={pwdErrors.confirm}
+            autoComplete="new-password"
+          />
+
+          <div className="flex justify-end gap-3 pt-2">
+            <Button type="button" variant="secondary" onClick={closePwdModal}>
+              Закрыть
+            </Button>
+            <Button type="submit" loading={pwdLoading}>
+              Сохранить
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

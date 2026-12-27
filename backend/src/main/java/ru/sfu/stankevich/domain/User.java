@@ -6,6 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.UUID;
 import ru.sfu.stankevich.domain.enums.Role;
@@ -46,6 +47,10 @@ public class User {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
+
     @PrePersist
     void prePersist() {
         Instant now = Instant.now();
@@ -65,7 +70,8 @@ public class User {
 
     @PreUpdate
     void preUpdate() {
-        updatedAt = Instant.now();
+        Instant now = Instant.now();
+        updatedAt = createdAt != null && now.isBefore(createdAt) ? createdAt : now;
     }
 
     public UUID getId() {
@@ -158,5 +164,13 @@ public class User {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    public void setVersion(Long version) {
+        this.version = version;
     }
 }

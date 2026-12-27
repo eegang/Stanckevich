@@ -10,6 +10,7 @@ public class AppProperties {
     private Jwt jwt = new Jwt();
     private Csrf csrf = new Csrf();
     private Cors cors = new Cors();
+    private Proxy proxy = new Proxy();
     private Storage storage = new Storage();
     private Webhook webhook = new Webhook();
     private Bootstrap bootstrap = new Bootstrap();
@@ -37,6 +38,14 @@ public class AppProperties {
 
     public void setCors(Cors cors) {
         this.cors = cors;
+    }
+
+    public Proxy getProxy() {
+        return proxy;
+    }
+
+    public void setProxy(Proxy proxy) {
+        this.proxy = proxy;
     }
 
     public Storage getStorage() {
@@ -134,6 +143,18 @@ public class AppProperties {
         }
     }
 
+    public static class Proxy {
+        private boolean trusted = false;
+
+        public boolean isTrusted() {
+            return trusted;
+        }
+
+        public void setTrusted(boolean trusted) {
+            this.trusted = trusted;
+        }
+    }
+
     public static class Storage {
         private String uploadDir = "./uploads";
 
@@ -149,7 +170,8 @@ public class AppProperties {
     public static class Webhook {
         private String url = "";
         private long timeoutMs = 3000;
-        private boolean requireHttps = false;
+        private boolean requireHttps = true;
+        private boolean blockPrivateIps = true;
         private String secret = "";
 
         public String getUrl() {
@@ -174,6 +196,14 @@ public class AppProperties {
 
         public void setRequireHttps(boolean requireHttps) {
             this.requireHttps = requireHttps;
+        }
+
+        public boolean isBlockPrivateIps() {
+            return blockPrivateIps;
+        }
+
+        public void setBlockPrivateIps(boolean blockPrivateIps) {
+            this.blockPrivateIps = blockPrivateIps;
         }
 
         public String getSecret() {
@@ -220,7 +250,7 @@ public class AppProperties {
         private int maxRequests = 20;
         private long windowSeconds = 60;
         private boolean trustProxy = false;
-        private int emailMaxRequests = 10;
+        private int loginFailureMax = 10;
         private int apiMaxRequests = 30;
 
         public boolean isEnabled() {
@@ -255,12 +285,12 @@ public class AppProperties {
             this.trustProxy = trustProxy;
         }
 
-        public int getEmailMaxRequests() {
-            return emailMaxRequests;
+        public int getLoginFailureMax() {
+            return loginFailureMax;
         }
 
-        public void setEmailMaxRequests(int emailMaxRequests) {
-            this.emailMaxRequests = emailMaxRequests;
+        public void setLoginFailureMax(int loginFailureMax) {
+            this.loginFailureMax = loginFailureMax;
         }
 
         public int getApiMaxRequests() {

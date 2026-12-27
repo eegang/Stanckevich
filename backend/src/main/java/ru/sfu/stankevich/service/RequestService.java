@@ -1,5 +1,7 @@
 package ru.sfu.stankevich.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -27,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.sfu.stankevich.domain.Machine;
 import ru.sfu.stankevich.domain.RepairRequest;
+import ru.sfu.stankevich.domain.SystemAuditLog;
 import ru.sfu.stankevich.domain.User;
 import ru.sfu.stankevich.domain.enums.NotificationType;
 import ru.sfu.stankevich.domain.enums.RequestStatus;
@@ -38,6 +41,7 @@ import ru.sfu.stankevich.repository.CommentRepository;
 import ru.sfu.stankevich.repository.MachineRepository;
 import ru.sfu.stankevich.repository.RepairRequestRepository;
 import ru.sfu.stankevich.repository.RepairRequestSpecifications;
+import ru.sfu.stankevich.repository.SystemAuditLogRepository;
 import ru.sfu.stankevich.repository.UserRepository;
 import ru.sfu.stankevich.security.UserPrincipal;
 import ru.sfu.stankevich.web.dto.AssignTechnicianPayload;
@@ -74,6 +78,8 @@ public class RequestService {
     private final CommentRepository commentRepository;
     private final AttachmentRepository attachmentRepository;
     private final AuditLogRepository auditLogRepository;
+    private final SystemAuditLogRepository systemAuditLogRepository;
+    private final ObjectMapper objectMapper;
     private final AccessPolicy accessPolicy;
     private final StatusTransitionPolicy statusTransitionPolicy;
     private final AuditService auditService;
@@ -92,6 +98,8 @@ public class RequestService {
             CommentRepository commentRepository,
             AttachmentRepository attachmentRepository,
             AuditLogRepository auditLogRepository,
+            SystemAuditLogRepository systemAuditLogRepository,
+            ObjectMapper objectMapper,
             AccessPolicy accessPolicy,
             StatusTransitionPolicy statusTransitionPolicy,
             AuditService auditService,
@@ -106,6 +114,8 @@ public class RequestService {
         this.commentRepository = commentRepository;
         this.attachmentRepository = attachmentRepository;
         this.auditLogRepository = auditLogRepository;
+        this.systemAuditLogRepository = systemAuditLogRepository;
+        this.objectMapper = objectMapper;
         this.accessPolicy = accessPolicy;
         this.statusTransitionPolicy = statusTransitionPolicy;
         this.auditService = auditService;
@@ -190,6 +200,9 @@ public class RequestService {
 
     @Transactional(readOnly = true)
     public StatusStatsDto getStats(UUID filterId, String filterType, UserPrincipal currentUser) {
+        if (currentUser == null || currentUser.role() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Access denied");
+        }
         UUID clientId = null;
         UUID assignedTo = null;
 
@@ -197,14 +210,18 @@ public class RequestService {
             clientId = currentUser.id();
         } else if (currentUser.role() == Role.TECHNICIAN) {
             assignedTo = currentUser.id();
-        } else if (filterId != null && filterType != null) {
-            if ("client".equals(filterType)) {
-                clientId = filterId;
-            } else if ("technician".equals(filterType)) {
-                assignedTo = filterId;
-            } else {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid filter_type");
+        } else if (currentUser.role() == Role.MANAGER) {
+            if (filterId != null && filterType != null) {
+                if ("client".equals(filterType)) {
+                    clientId = filterId;
+                } else if ("technician".equals(filterType)) {
+                    assignedTo = filterId;
+                } else {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid filter_type");
+                }
             }
+        } else {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Access denied");
         }
 
         Map<RequestStatus, Long> counts = new EnumMap<>(RequestStatus.class);
@@ -303,30 +320,30 @@ public class RequestService {
                     HttpStatus.BAD_REQUEST, "Report date range cannot exceed 366 days");
         }
 
-        List<RepairRequest> items =
-                requestRepository.findAllByPeriod(
-                        effectiveFrom,
-                        effectiveTo,
-                        null,
-                        null,
-                        PageRequest.of(0, MAX_REPORT_ITEMS));
+        long total = requestRepository.countByPeriod(effectiveFrom, effectiveTo);
 
         Map<RequestStatus, Long> statusCounts = new EnumMap<>(RequestStatus.class);
+        for (Object[] row :
+                requestRepository.countByPeriodGroupedByStatus(effectiveFrom, effectiveTo)) {
+            statusCounts.put((RequestStatus) row[0], ((Number) row[1]).longValue());
+        }
+
         Map<UUID, long[]> techStats = new LinkedHashMap<>();
         Map<UUID, String> techNames = new LinkedHashMap<>();
-
-        for (RepairRequest item : items) {
-            statusCounts.merge(item.getStatus(), 1L, Long::sum);
-            if (item.getAssignedTo() != null) {
-                UUID techId = item.getAssignedTo().getId();
-                techNames.putIfAbsent(techId, item.getAssignedTo().getFullName());
-                long[] counters = techStats.computeIfAbsent(techId, ignored -> new long[3]);
-                counters[0]++;
-                if (item.getStatus() == RequestStatus.DONE) {
-                    counters[2]++;
-                } else {
-                    counters[1]++;
-                }
+        for (Object[] row :
+                requestRepository.countByPeriodGroupedByTechnicianAndStatus(
+                        effectiveFrom, effectiveTo)) {
+            UUID techId = (UUID) row[0];
+            String techName = (String) row[1];
+            RequestStatus status = (RequestStatus) row[2];
+            long count = ((Number) row[3]).longValue();
+            techNames.putIfAbsent(techId, techName);
+            long[] counters = techStats.computeIfAbsent(techId, ignored -> new long[3]);
+            counters[0] += count;
+            if (status == RequestStatus.DONE) {
+                counters[2] += count;
+            } else {
+                counters[1] += count;
             }
         }
 
@@ -338,13 +355,25 @@ public class RequestService {
                             entry.getKey(), techNames.get(entry.getKey()), c[0], c[1], c[2]));
         }
 
+        List<RepairRequest> items =
+                requestRepository.findAllByPeriod(
+                        effectiveFrom,
+                        effectiveTo,
+                        null,
+                        null,
+                        PageRequest.of(0, MAX_REPORT_ITEMS));
+        int returnedCount = items.size();
+        boolean truncated = total > returnedCount;
+
         return new PeriodReportDto(
                 effectiveFrom,
                 effectiveTo,
-                items.size(),
+                total,
                 StatusStatsDto.fromMap(statusCounts),
                 byTechnician,
-                items.stream().map(req -> RequestDto.from(req, currentUser.role())).toList());
+                items.stream().map(req -> RequestDto.from(req, currentUser.role())).toList(),
+                truncated,
+                returnedCount);
     }
 
     public RequestDto create(CreateRequestPayload payload, UserPrincipal currentUser) {
@@ -478,15 +507,6 @@ public class RequestService {
         boolean statusChanged = false;
         User newlyAssignedTechnician = null;
 
-        if (payload.status() != null && payload.status() != previousStatus) {
-            // P3: Enforce state machine even on PATCH
-            statusTransitionPolicy.validate(previousStatus, payload.status(), payload.comment());
-            oldValues.put("status", previousStatus.getValue());
-            newValues.put("status", payload.status().getValue());
-            request.setStatus(payload.status());
-            statusChanged = true;
-        }
-
         if (payload.assignedTo() != null) {
             if (currentUser.role() != Role.MANAGER) {
                 throw new ApiException(
@@ -520,6 +540,16 @@ public class RequestService {
                 request.setStatus(RequestStatus.IN_PROGRESS);
                 statusChanged = true;
             }
+        }
+
+        if (payload.status() != null && payload.status() != previousStatus) {
+            // P3: Enforce state machine even on PATCH
+            statusTransitionPolicy.validate(previousStatus, payload.status(), payload.comment());
+            requireAssignedTechnicianForTransition(request, payload.status());
+            oldValues.put("status", previousStatus.getValue());
+            newValues.put("status", payload.status().getValue());
+            request.setStatus(payload.status());
+            statusChanged = true;
         }
 
         if (payload.internalNotes() != null) {
@@ -639,6 +669,7 @@ public class RequestService {
         RequestStatus oldStatus = request.getStatus();
         RequestStatus nextStatus = payload.status();
         statusTransitionPolicy.validate(oldStatus, nextStatus, payload.comment());
+        requireAssignedTechnicianForTransition(request, nextStatus);
 
         request.setStatus(nextStatus);
         RepairRequest saved = requestRepository.saveAndFlush(request);
@@ -721,13 +752,62 @@ public class RequestService {
         if (currentUser.role() != Role.MANAGER) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only managers can delete requests");
         }
+        // H-1: Serialize delete with attachment upload via pessimistic row lock
         RepairRequest request =
                 requestRepository
-                        .findById(id)
+                        .findByIdForUpdate(id)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+
+        // H-1: Persist immutable deletion snapshot before CASCADE wipes request audit_logs
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("id", request.getId().toString());
+        snapshot.put(
+                "client_id",
+                request.getClient() != null ? request.getClient().getId().toString() : null);
+        snapshot.put(
+                "machine_id",
+                request.getMachine() != null ? request.getMachine().getId().toString() : null);
+        snapshot.put(
+                "machine_name",
+                request.getMachine() != null ? request.getMachine().getMachineName() : null);
+        snapshot.put(
+                "assigned_to",
+                request.getAssignedTo() != null
+                        ? request.getAssignedTo().getId().toString()
+                        : null);
+        snapshot.put("status", request.getStatus() != null ? request.getStatus().getValue() : null);
+        snapshot.put("contact_person", request.getContactPerson());
+        snapshot.put("description", request.getDescription());
+
+        SystemAuditLog deletionLog = new SystemAuditLog();
+        deletionLog.setEntityType("repair_request");
+        deletionLog.setEntityId(request.getId());
+        deletionLog.setPerformedBy(userRepository.getReferenceById(currentUser.id()));
+        deletionLog.setAction("request_deleted");
+        deletionLog.setSnapshot(toJson(snapshot));
+        systemAuditLogRepository.save(deletionLog);
+
         attachmentService.deleteFilesForRequest(id);
         requestRepository.delete(request);
+    }
+
+    private void requireAssignedTechnicianForTransition(
+            RepairRequest request, RequestStatus targetStatus) {
+        if ((targetStatus == RequestStatus.IN_PROGRESS || targetStatus == RequestStatus.DONE)
+                && request.getAssignedTo() == null) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Technician must be assigned before starting or completing request");
+        }
+    }
+
+    private String toJson(Map<String, ?> map) {
+        try {
+            return objectMapper.writeValueAsString(map);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize deletion audit snapshot", ex);
+        }
     }
 
     private void assertVersionMatches(RepairRequest request, Long expectedVersion) {
@@ -805,17 +885,7 @@ public class RequestService {
                         .findWithRelationsById(id)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        try {
-            accessPolicy.checkCanView(currentUser, request);
-        } catch (ApiException ex) {
-            if (ex.getStatus() == HttpStatus.FORBIDDEN
-                    && currentUser != null
-                    && (currentUser.role() == Role.CLIENT
-                            || currentUser.role() == Role.TECHNICIAN)) {
-                throw new ApiException(HttpStatus.NOT_FOUND, "Request not found");
-            }
-            throw ex;
-        }
+        accessPolicy.checkCanViewOrNotFound(currentUser, request);
         return request;
     }
 
@@ -833,7 +903,7 @@ public class RequestService {
         Optional<Machine> existing =
                 machineRepository.findByOwnerIdAndSerialNumber(client.getId(), serial);
         if (existing.isPresent()) {
-            return syncMachineMetadata(existing.get(), machineName, machineType);
+            return assertMatchingMachineMetadata(existing.get(), machineName, machineType);
         }
 
         try {
@@ -860,21 +930,19 @@ public class RequestService {
                     machineRepository
                             .findByOwnerIdAndSerialNumber(client.getId(), serial)
                             .orElseThrow(() -> ex);
-            return syncMachineMetadata(winner, machineName, machineType);
+            return assertMatchingMachineMetadata(winner, machineName, machineType);
         }
     }
 
-    private Machine syncMachineMetadata(Machine machine, String machineName, String machineType) {
-        boolean changed = false;
-        if (!machineName.isBlank() && !Objects.equals(machine.getMachineName(), machineName)) {
-            machine.setMachineName(machineName);
-            changed = true;
+    private Machine assertMatchingMachineMetadata(
+            Machine machine, String machineName, String machineType) {
+        if (!machine.getMachineName().equalsIgnoreCase(machineName)
+                || !machine.getMachineType().equalsIgnoreCase(machineType)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Machine with this serial number already exists with different name or type");
         }
-        if (!machineType.isBlank() && !Objects.equals(machine.getMachineType(), machineType)) {
-            machine.setMachineType(machineType);
-            changed = true;
-        }
-        return changed ? machineRepository.save(machine) : machine;
+        return machine;
     }
 
     private Machine createMachine(

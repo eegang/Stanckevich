@@ -1,5 +1,6 @@
 package ru.sfu.stankevich.config;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Locale;
 import org.springframework.context.annotation.Bean;
@@ -32,11 +33,14 @@ public class CorsConfig {
                         ? List.of()
                         : properties.getCors().getAllowedOrigins().stream()
                                 .filter(o -> o != null && !o.isBlank())
-                                .map(String::trim)
+                                .map(CorsConfig::stripTrailingSlashes)
                                 .toList();
 
-        boolean isProd = environment != null && environment.acceptsProfiles(Profiles.of("prod"));
-        if (isProd) {
+        boolean isDevOrTest =
+                environment != null
+                        && environment.acceptsProfiles(Profiles.of("dev", "test"))
+                        && !environment.acceptsProfiles(Profiles.of("prod"));
+        if (!isDevOrTest) {
             validateProdOrigins(origins);
         }
 
@@ -57,14 +61,43 @@ public class CorsConfig {
 
     static void validateProdOrigins(List<String> origins) {
         for (String origin : origins) {
-            String lower = origin.toLowerCase(Locale.ROOT);
-            if ("*".equals(lower)
-                    || lower.contains("localhost")
-                    || lower.contains("127.0.0.1")
-                    || lower.contains("[::1]")) {
+            String normalized = stripTrailingSlashes(origin);
+            String lower = normalized.toLowerCase(Locale.ROOT);
+            if ("*".equals(lower)) {
                 throw new IllegalStateException(
-                        "Insecure CORS origin is not allowed in prod profile: " + origin);
+                        "Wildcard CORS origin is not allowed outside dev/test profile");
+            }
+            URI uri;
+            try {
+                uri = URI.create(normalized);
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalStateException("Invalid CORS origin: " + origin, ex);
+            }
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (!"https".equalsIgnoreCase(scheme) || host == null || host.isBlank()) {
+                throw new IllegalStateException(
+                        "Only https:// CORS origins are allowed outside dev/test profile: "
+                                + origin);
+            }
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            if ("localhost".equals(lowerHost)
+                    || lowerHost.endsWith(".localhost")
+                    || "127.0.0.1".equals(lowerHost)
+                    || "0.0.0.0".equals(lowerHost)
+                    || "::1".equals(lowerHost)
+                    || "[::1]".equals(lowerHost)) {
+                throw new IllegalStateException(
+                        "Insecure CORS origin is not allowed outside dev/test profile: " + origin);
             }
         }
+    }
+
+    static String stripTrailingSlashes(String value) {
+        String result = value.trim();
+        while (result.endsWith("/")) {
+            result = result.substring(0, result.length() - 1);
+        }
+        return result;
     }
 }

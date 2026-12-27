@@ -24,42 +24,55 @@ import ru.sfu.stankevich.repository.UserRepository;
 
 class AuthCookieServiceTest {
 
+    private static final String SECRET = "stankevich-super-secret-jwt-key-for-unit-tests-256-bit";
+
     @AfterEach
     void clearContext() {
         SecurityContextHolder.clearContext();
     }
 
     @Test
-    void buildsAndClearsStrictHttpOnlySessionAndXsrfCookies() {
+    void usesHostPrefixInSecureModeAndSignsCsrfTokenBoundToUserAndVersion() {
         AppProperties props = new AppProperties();
-        props.getJwt().setCookieName("stankevich_session");
+        props.getJwt().setSecret(SECRET);
         props.getJwt().setCookieSecure(true);
         props.getJwt().setExpirationMinutes(120);
 
         AuthCookieService service = new AuthCookieService(props);
+        UUID userId = UUID.randomUUID();
+        UUID otherUserId = UUID.randomUUID();
+
+        assertThat(service.getSessionCookieName()).isEqualTo("__Host-stankevich_session");
+        assertThat(service.getXsrfCookieName()).isEqualTo("__Host-XSRF-TOKEN");
 
         ResponseCookie session = service.buildSessionCookie("jwt-value");
-        assertThat(session.getName()).isEqualTo("stankevich_session");
+        assertThat(session.getName()).isEqualTo("__Host-stankevich_session");
         assertThat(session.isHttpOnly()).isTrue();
         assertThat(session.isSecure()).isTrue();
         assertThat(session.getSameSite()).isEqualTo("Strict");
-        assertThat(session.getPath()).isEqualTo("/api");
+        assertThat(session.getPath()).isEqualTo("/");
         assertThat(session.getMaxAge().getSeconds()).isEqualTo(7200);
 
-        ResponseCookie xsrf = service.buildXsrfCookie(service.generateXsrfToken());
-        assertThat(xsrf.getName()).isEqualTo("XSRF-TOKEN");
+        String xsrfToken = service.generateSignedXsrfToken(userId, 2);
+        assertThat(service.verifyCsrfToken(xsrfToken, userId, 2)).isTrue();
+        assertThat(service.verifyCsrfToken(xsrfToken, userId, 3)).isFalse();
+        assertThat(service.verifyCsrfToken(xsrfToken, otherUserId, 2)).isFalse();
+        assertThat(service.verifyCsrfToken("unsigned-random-token", userId, 2)).isFalse();
+        assertThat(service.verifyCsrfToken(xsrfToken + "x", userId, 2)).isFalse();
+
+        ResponseCookie xsrf = service.buildXsrfCookie(xsrfToken);
+        assertThat(xsrf.getName()).isEqualTo("__Host-XSRF-TOKEN");
         assertThat(xsrf.isHttpOnly()).isFalse();
         assertThat(xsrf.isSecure()).isTrue();
         assertThat(xsrf.getSameSite()).isEqualTo("Strict");
         assertThat(xsrf.getPath()).isEqualTo("/");
-        assertThat(xsrf.getValue()).hasSizeGreaterThanOrEqualTo(32);
 
         MockHttpServletResponse res = new MockHttpServletResponse();
-        service.addAuthCookies(res, "jwt-value");
+        service.addAuthCookies(res, userId, 2, "jwt-value");
         List<String> setCookies = res.getHeaders(HttpHeaders.SET_COOKIE);
         assertThat(setCookies).hasSize(2);
-        assertThat(setCookies.get(0)).contains("stankevich_session=jwt-value", "HttpOnly");
-        assertThat(setCookies.get(1)).contains("XSRF-TOKEN=");
+        assertThat(setCookies.get(0)).contains("__Host-stankevich_session=jwt-value", "HttpOnly");
+        assertThat(setCookies.get(1)).contains("__Host-XSRF-TOKEN=");
 
         MockHttpServletResponse clearRes = new MockHttpServletResponse();
         service.clearAuthCookies(clearRes);
@@ -69,29 +82,44 @@ class AuthCookieServiceTest {
     }
 
     @Test
-    void ensureXsrfCookieSetsOnlyWhenMissing() {
+    void ensureSignedXsrfCookieReissuesWhenMissingOrInvalid() {
         AppProperties props = new AppProperties();
+        props.getJwt().setSecret(SECRET);
+        props.getJwt().setCookieSecure(false);
         AuthCookieService service = new AuthCookieService(props);
+        UUID userId = UUID.randomUUID();
+
+        assertThat(service.getSessionCookieName()).isEqualTo("stankevich_session");
+        assertThat(service.getXsrfCookieName()).isEqualTo("XSRF-TOKEN");
 
         MockHttpServletRequest noCookieReq = new MockHttpServletRequest();
         MockHttpServletResponse res1 = new MockHttpServletResponse();
-        service.ensureXsrfCookie(noCookieReq, res1);
+        service.ensureSignedXsrfCookie(noCookieReq, res1, userId, 0);
         assertThat(res1.getHeaders(HttpHeaders.SET_COOKIE)).hasSize(1);
 
-        MockHttpServletRequest hasCookieReq = new MockHttpServletRequest();
-        hasCookieReq.setCookies(new Cookie(AuthCookieService.XSRF_COOKIE_NAME, "existing"));
+        MockHttpServletRequest tamperedReq = new MockHttpServletRequest();
+        tamperedReq.setCookies(new Cookie(AuthCookieService.XSRF_COOKIE_NAME, "unsigned-old"));
         MockHttpServletResponse res2 = new MockHttpServletResponse();
-        service.ensureXsrfCookie(hasCookieReq, res2);
-        assertThat(res2.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
+        service.ensureSignedXsrfCookie(tamperedReq, res2, userId, 0);
+        assertThat(res2.getHeaders(HttpHeaders.SET_COOKIE)).hasSize(1);
+
+        String valid = service.generateSignedXsrfToken(userId, 0);
+        MockHttpServletRequest validReq = new MockHttpServletRequest();
+        validReq.setCookies(new Cookie(AuthCookieService.XSRF_COOKIE_NAME, valid));
+        MockHttpServletResponse res3 = new MockHttpServletResponse();
+        service.ensureSignedXsrfCookie(validReq, res3, userId, 0);
+        assertThat(res3.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
     }
 
     @Test
-    void jwtAuthFilterAcceptsOnlyValidSessionCookieAndRejectsBearerOrRevokedVersion()
+    void jwtAuthFilterAcceptsOnlyActiveSessionCookieNameAndRejectsBearerOrRevokedVersion()
             throws Exception {
         AppProperties props = new AppProperties();
-        props.getJwt().setSecret("stankevich-super-secret-jwt-key-for-unit-tests-256-bit");
+        props.getJwt().setSecret(SECRET);
+        props.getJwt().setCookieSecure(true);
         props.getJwt().setExpirationMinutes(60);
         JwtService jwtService = new JwtService(props, new MockEnvironment());
+        AuthCookieService cookieService = new AuthCookieService(props);
         UserRepository userRepository = mock(UserRepository.class);
 
         UUID userId = UUID.randomUUID();
@@ -104,26 +132,33 @@ class AuthCookieServiceTest {
         user.setTokenVersion(2);
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
 
-        JwtAuthFilter filter = new JwtAuthFilter(jwtService, userRepository, props);
+        JwtAuthFilter filter = new JwtAuthFilter(jwtService, userRepository, cookieService);
 
-        // 1. Authorization: Bearer header is strictly ignored
         String validToken = jwtService.generateToken(userId, 2);
+
+        // 1. Authorization: Bearer ignored
         MockHttpServletRequest bearerReq = new MockHttpServletRequest("GET", "/api/auth/me");
         bearerReq.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + validToken);
         filter.doFilter(bearerReq, new MockHttpServletResponse(), new MockFilterChain());
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
 
-        // 2. Revoked token version in cookie is rejected
+        // 2. Non-__Host- cookie ignored when cookieSecure=true
+        MockHttpServletRequest plainCookieReq = new MockHttpServletRequest("GET", "/api/auth/me");
+        plainCookieReq.setCookies(new Cookie("stankevich_session", validToken));
+        filter.doFilter(plainCookieReq, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+
+        // 3. Revoked token version rejected
         String revokedToken = jwtService.generateToken(userId, 1);
         MockHttpServletRequest revokedReq = new MockHttpServletRequest("GET", "/api/auth/me");
-        revokedReq.setCookies(new Cookie("stankevich_session", revokedToken));
+        revokedReq.setCookies(new Cookie("__Host-stankevich_session", revokedToken));
         filter.doFilter(revokedReq, new MockHttpServletResponse(), new MockFilterChain());
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
 
-        // 3. Matching token version in HttpOnly session cookie authenticates user
-        MockHttpServletRequest validCookieReq = new MockHttpServletRequest("GET", "/api/auth/me");
-        validCookieReq.setCookies(new Cookie("stankevich_session", validToken));
-        filter.doFilter(validCookieReq, new MockHttpServletResponse(), new MockFilterChain());
+        // 4. Valid __Host-stankevich_session authenticates user
+        MockHttpServletRequest validReq = new MockHttpServletRequest("GET", "/api/auth/me");
+        validReq.setCookies(new Cookie("__Host-stankevich_session", validToken));
+        filter.doFilter(validReq, new MockHttpServletResponse(), new MockFilterChain());
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
         assertThat(
                         ((UserPrincipal)

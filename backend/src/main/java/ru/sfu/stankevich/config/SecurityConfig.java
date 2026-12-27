@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -47,7 +48,34 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder(10);
+        return new BCryptPasswordEncoder(12);
+    }
+
+    // M-2.5: Prevent Spring Boot from registering security filters twice in the global servlet
+    // filter chain (they are explicitly ordered inside SecurityFilterChain below).
+    @Bean
+    public FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterRegistration(JwtAuthFilter filter) {
+        FilterRegistrationBean<JwtAuthFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<CsrfCookieFilter> csrfCookieFilterRegistration(
+            CsrfCookieFilter filter) {
+        FilterRegistrationBean<CsrfCookieFilter> registration =
+                new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<AuthRateLimitFilter> authRateLimitFilterRegistration(
+            AuthRateLimitFilter filter) {
+        FilterRegistrationBean<AuthRateLimitFilter> registration =
+                new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean
@@ -57,7 +85,11 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(
                         auth -> {
-                            auth.requestMatchers("/auth/login", "/auth/register", "/health")
+                            auth.requestMatchers(
+                                            "/auth/login",
+                                            "/auth/register",
+                                            "/auth/logout",
+                                            "/health")
                                     .permitAll();
                             if (springdocEnabled) {
                                 auth.requestMatchers(
@@ -82,9 +114,10 @@ public class SecurityConfig {
                                                                 res,
                                                                 HttpServletResponse.SC_FORBIDDEN,
                                                                 "Access denied")))
+                // C-2: Reject invalid Origin/CSRF before reading bodies or consuming rate limits.
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterAfter(authRateLimitFilter, JwtAuthFilter.class)
-                .addFilterAfter(csrfCookieFilter, AuthRateLimitFilter.class)
+                .addFilterAfter(csrfCookieFilter, JwtAuthFilter.class)
+                .addFilterAfter(authRateLimitFilter, CsrfCookieFilter.class)
                 .build();
     }
 

@@ -22,7 +22,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<User> findAllByRoleAndActiveTrueOrderByFullNameAsc(Role role);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT u FROM User u WHERE u.role = :role AND u.active = true")
+    @Query("SELECT u FROM User u WHERE u.role = :role AND u.active = true ORDER BY u.id ASC")
     List<User> findActiveByRoleForUpdate(@Param("role") Role role);
 
     Optional<User> findByIdAndRoleAndActiveTrue(UUID id, Role role);

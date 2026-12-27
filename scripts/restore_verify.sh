@@ -1,16 +1,36 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # Проверка восстановления последней резервной копии БД и архива вложений uploads
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
+load_env_file() {
+    local env_file="$1"
+    local line key value
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        line="${line%$'\r'}"
+        [[ -z "${line}" || "${line}" =~ ^[[:space:]]*# ]] && continue
+        if [[ ! "${line}" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+            continue
+        fi
+        key="${BASH_REMATCH[1]}"
+        value="${BASH_REMATCH[2]}"
+        if [[ "${value}" =~ ^\"(.*)\"$ ]]; then
+            value="${BASH_REMATCH[1]}"
+        elif [[ "${value}" =~ ^\'(.*)\'$ ]]; then
+            value="${BASH_REMATCH[1]}"
+        fi
+        if [[ -z "${!key+x}" ]]; then
+            export "${key}=${value}"
+        fi
+    done < "${env_file}"
+}
+
 if [[ -f "${REPO_ROOT}/.env" ]]; then
-    set -a
-    # shellcheck disable=SC1091
-    source "${REPO_ROOT}/.env"
-    set +a
+    load_env_file "${REPO_ROOT}/.env"
 fi
 
 for pg_bin in /opt/homebrew/opt/postgresql@18/bin /opt/homebrew/opt/postgresql@16/bin /opt/homebrew/bin /usr/local/bin; do
@@ -24,11 +44,21 @@ PGHOST="${PGHOST:-localhost}"
 PGPORT="${PGPORT:-${POSTGRES_PORT:-5432}}"
 PGUSER="${PGUSER:-${POSTGRES_USER:-stankevich}}"
 PGADMIN_USER="${PGADMIN_USER:-${PGUSER}}"
-export PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-stankevich}}"
 SOURCE_DB="${POSTGRES_DB:-stankevich}"
 TARGET_DB="${RESTORE_TEST_DB:-stankevich_restore_test}"
 BACKUP_ROOT="${BACKUP_LOCAL_DIR:-./backups}"
 BACKUP_CONTAINER="${BACKUP_CONTAINER:-stankevich-postgres}"
+
+if [[ -z "${PGPASSWORD:-}" ]]; then
+    if [[ -n "${POSTGRES_PASSWORD:-}" ]]; then
+        export PGPASSWORD="${POSTGRES_PASSWORD}"
+    else
+        echo "[ERROR] Задайте PGPASSWORD или POSTGRES_PASSWORD (в окружении или .env)." >&2
+        exit 1
+    fi
+else
+    export PGPASSWORD
+fi
 
 validate_pg_ident() {
     local name="$1"
@@ -43,6 +73,11 @@ validate_pg_ident "POSTGRES_DB" "${SOURCE_DB}"
 validate_pg_ident "RESTORE_TEST_DB" "${TARGET_DB}"
 validate_pg_ident "PGUSER" "${PGUSER}"
 validate_pg_ident "PGADMIN_USER" "${PGADMIN_USER}"
+
+if [[ "${TARGET_DB}" == "${SOURCE_DB}" ]]; then
+    echo "[ERROR] RESTORE_TEST_DB ('${TARGET_DB}') не может совпадать с рабочей БД POSTGRES_DB ('${SOURCE_DB}')!" >&2
+    exit 1
+fi
 
 use_docker_pg() {
     [[ -n "${BACKUP_CONTAINER}" ]] \
@@ -87,6 +122,26 @@ verify_sha256() {
     fi
 }
 
+find_latest_matching() {
+    local pattern="$1"
+    local latest_file="" latest_mtime=0 file mtime
+    for dir in "${BACKUP_ROOT}/weekly" "${BACKUP_ROOT}/daily"; do
+        [[ -d "${dir}" ]] || continue
+        while IFS= read -r -d '' file; do
+            if stat -f %m "${file}" >/dev/null 2>&1; then
+                mtime="$(stat -f %m "${file}")"
+            else
+                mtime="$(stat -c %Y "${file}")"
+            fi
+            if (( mtime > latest_mtime )); then
+                latest_mtime="${mtime}"
+                latest_file="${file}"
+            fi
+        done < <(find "${dir}" -maxdepth 1 -type f -name "${pattern}" -print0)
+    done
+    printf '%s' "${latest_file}"
+}
+
 if ! use_docker_pg; then
     if ! command -v psql >/dev/null 2>&1 || ! command -v pg_restore >/dev/null 2>&1; then
         echo "[ERROR] psql/pg_restore не найдены в PATH и контейнер '${BACKUP_CONTAINER:-<не задан>}' не запущен." >&2
@@ -94,23 +149,18 @@ if ! use_docker_pg; then
     fi
 fi
 
-shopt -s nullglob
-DUMP_FILES=("${BACKUP_ROOT}"/weekly/*.dump "${BACKUP_ROOT}"/daily/*.dump)
-UPLOADS_FILES=("${BACKUP_ROOT}"/weekly/uploads_*.tar.gz "${BACKUP_ROOT}"/daily/uploads_*.tar.gz)
-shopt -u nullglob
-
-if [[ ${#DUMP_FILES[@]} -eq 0 ]]; then
+LATEST_DUMP="$(find_latest_matching '*.dump')"
+if [[ -z "${LATEST_DUMP}" ]]; then
     echo "[ERROR] Файлы .dump в ${BACKUP_ROOT} не найдены. Сначала запустите ./scripts/backup_full.sh" >&2
     exit 1
 fi
 
-LATEST_DUMP="$(ls -t "${DUMP_FILES[@]}" | head -n 1)"
+LATEST_UPLOADS="$(find_latest_matching 'uploads_*.tar.gz')"
 
 echo "=== Проверка целостности SHA-256 (БД) ==="
 verify_sha256 "${LATEST_DUMP}.sha256"
 
-if [[ ${#UPLOADS_FILES[@]} -gt 0 ]]; then
-    LATEST_UPLOADS="$(ls -t "${UPLOADS_FILES[@]}" | head -n 1)"
+if [[ -n "${LATEST_UPLOADS}" ]]; then
     echo "=== Проверка целостности архива вложений (${LATEST_UPLOADS}) ==="
     if [[ -f "${LATEST_UPLOADS}.sha256" ]]; then
         verify_sha256 "${LATEST_UPLOADS}.sha256"
@@ -145,6 +195,7 @@ UNION ALL SELECT 'audit_logs', count(*) FROM audit_logs
 UNION ALL SELECT 'notifications', count(*) FROM notifications
 UNION ALL SELECT 'idempotency_keys', count(*) FROM idempotency_keys
 UNION ALL SELECT 'user_audit_logs', count(*) FROM user_audit_logs
+UNION ALL SELECT 'system_audit_logs', count(*) FROM system_audit_logs
 ORDER BY tbl;
 "
 

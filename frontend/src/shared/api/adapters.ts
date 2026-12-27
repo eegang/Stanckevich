@@ -3,6 +3,7 @@ import type {
   Attachment,
   AuditLog,
   AuthResponse,
+  ChangePasswordPayload,
   Comment,
   CreateUserPayload,
   Notification,
@@ -10,11 +11,13 @@ import type {
   PeriodReport,
   RepairRequest,
   RequestDetail,
+  ResetPasswordPayload,
   StatusStats,
   TechnicianOption,
   TechnicianWorkload,
   UpdateUserPayload,
   User,
+  UserAuditLog,
 } from "../types";
 
 export interface HttpClientAdapter {
@@ -77,6 +80,10 @@ export class AuthApiAdapter {
 
   logout(): Promise<void> {
     return this.http.post<void>("/auth/logout");
+  }
+
+  changePassword(data: ChangePasswordPayload): Promise<void> {
+    return this.http.post<void>("/auth/change-password", data);
   }
 }
 
@@ -193,17 +200,25 @@ export class UsersApiAdapter {
   update(id: string, data: UpdateUserPayload): Promise<User> {
     return this.http.patch<User>(`/users/${id}`, data);
   }
+
+  resetPassword(id: string, data: ResetPasswordPayload): Promise<void> {
+    return this.http.post<void>(`/users/${id}/reset-password`, data);
+  }
+
+  getAuditLogs(limit = 50): Promise<UserAuditLog[]> {
+    return this.http.get<UserAuditLog[]>("/users/audit", { params: { limit } });
+  }
 }
 
 export class NotificationsApiAdapter {
   constructor(private readonly http: HttpClientAdapter) {}
 
-  getAll(): Promise<Notification[]> {
-    return this.http.get<Notification[]>("/notifications");
+  getAll(signal?: AbortSignal): Promise<Notification[]> {
+    return this.http.get<Notification[]>("/notifications", { signal });
   }
 
-  getUnreadCount(): Promise<number> {
-    return this.http.get<number>("/notifications/unread-count");
+  getUnreadCount(signal?: AbortSignal): Promise<number> {
+    return this.http.get<number>("/notifications/unread-count", { signal });
   }
 
   markRead(id: string): Promise<Notification> {

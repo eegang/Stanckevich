@@ -23,7 +23,7 @@ const MACHINE_TYPES = [
 
 const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
-const MAX_FILES = 5;
+const MAX_FILES = 10;
 
 function generateIdempotencyKey(): string {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -89,14 +89,14 @@ export default function NewRequestPage() {
       });
     }
 
-    setFiles((prev) => {
-      const remainingSlots = Math.max(0, MAX_FILES - prev.length);
-      if (valid.length > remainingSlots) {
-        rejected.push(`превышен лимит в ${MAX_FILES} файлов`);
-      }
-      const accepted = valid.slice(0, remainingSlots);
-      return [...prev, ...accepted];
-    });
+    const remainingSlots = Math.max(0, MAX_FILES - files.length);
+    if (valid.length > remainingSlots) {
+      rejected.push(`превышен лимит в ${MAX_FILES} файлов`);
+    }
+    const accepted = valid.slice(0, remainingSlots);
+    if (accepted.length > 0) {
+      setFiles((prev) => [...prev, ...accepted].slice(0, MAX_FILES));
+    }
 
     if (rejected.length > 0) {
       setFileError(
@@ -312,7 +312,7 @@ export default function NewRequestPage() {
 
             <div className="space-y-2">
               <label className="block text-sm font-medium text-neutral-700">
-                Файлы (до 5 файлов, JPEG/PNG/WEBP/PDF, max 10 МБ)
+                Файлы (до {MAX_FILES} файлов, JPEG/PNG/WEBP/PDF, max 10 МБ)
               </label>
               <label
                 htmlFor="file-upload"

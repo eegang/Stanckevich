@@ -73,7 +73,8 @@ public class RepairRequest {
 
     @PreUpdate
     void preUpdate() {
-        updatedAt = Instant.now();
+        Instant now = Instant.now();
+        updatedAt = createdAt != null && now.isBefore(createdAt) ? createdAt : now;
     }
 
     public UUID getId() {

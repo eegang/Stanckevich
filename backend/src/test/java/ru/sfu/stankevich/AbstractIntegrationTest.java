@@ -58,6 +58,7 @@ public abstract class AbstractIntegrationTest {
         registry.add("app.jwt.cookie-secure", () -> "false");
         registry.add("app.csrf.enabled", () -> "true");
         registry.add("app.rate-limit.enabled", () -> "false");
+        registry.add("app.webhook.block-private-ips", () -> "false");
         registry.add("springdoc.api-docs.enabled", () -> "true");
         registry.add("app.storage.upload-dir", () -> tempUploadDir.toAbsolutePath().toString());
     }

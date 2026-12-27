@@ -40,12 +40,18 @@ export function getCookieValue(
   return null;
 }
 
+export function getXsrfCookieToken(cookieSource?: string): string | null {
+  return (
+    getCookieValue("__Host-XSRF-TOKEN", cookieSource) ?? getCookieValue("XSRF-TOKEN", cookieSource)
+  );
+}
+
 export function attachCsrfHeader(
   config: InternalAxiosRequestConfig,
   cookieSource?: string
 ): InternalAxiosRequestConfig {
   if (isMutatingMethod(config.method)) {
-    const xsrfToken = getCookieValue("XSRF-TOKEN", cookieSource);
+    const xsrfToken = getXsrfCookieToken(cookieSource);
     if (xsrfToken && config.headers) {
       const headersWithSet = config.headers as unknown as {
         set?: (headerName: string, value: string) => void;
@@ -136,7 +142,10 @@ export function handleApiResponseError(error: AxiosError): Promise<never> {
         window.location.pathname !== "/login" &&
         window.location.pathname !== "/register"
       ) {
-        window.location.href = "/login";
+        const callbackUrl = encodeURIComponent(
+          `${window.location.pathname}${window.location.search}`
+        );
+        window.location.href = `/login?callbackUrl=${callbackUrl}`;
       }
     }
   } else if (status === 403 && !isAuthEndpoint(requestUrl) && !isSessionCheckEndpoint(requestUrl)) {

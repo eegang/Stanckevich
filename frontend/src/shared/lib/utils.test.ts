@@ -13,7 +13,9 @@ import {
   formatStatusLabel,
   getPaginationItems,
   getSafeCallbackUrl,
+  getUtf8ByteLength,
   sanitizeDownloadFilename,
+  validatePasswordStrength,
 } from "./utils";
 
 describe("utils", () => {
@@ -62,6 +64,107 @@ describe("utils", () => {
     };
     expect(extractApiError(rateLimitErr, "Fallback")).toContain("Слишком много запросов");
 
+    expect(
+      extractApiError(
+        {
+          response: { status: 400, data: { detail: "Managers cannot disable their own account" } },
+        },
+        "Fallback"
+      )
+    ).toBe("Нельзя заблокировать собственную учётную запись");
+    expect(
+      extractApiError(
+        { response: { status: 400, data: { detail: "Managers cannot change their own role" } } },
+        "Fallback"
+      )
+    ).toBe("Нельзя изменить собственную роль");
+    expect(
+      extractApiError(
+        {
+          response: {
+            status: 400,
+            data: { detail: "Cannot demote or deactivate the last active manager" },
+          },
+        },
+        "Fallback"
+      )
+    ).toBe("Нельзя понизить или заблокировать последнего активного менеджера");
+    expect(
+      extractApiError(
+        { response: { status: 400, data: { detail: "Report date range cannot exceed 366 days" } } },
+        "Fallback"
+      )
+    ).toBe("Период отчёта не может превышать 366 дней");
+    expect(
+      extractApiError(
+        { response: { status: 409, data: { detail: "Resource was modified concurrently" } } },
+        "Fallback"
+      )
+    ).toContain("Данные были изменены другим пользователем");
+    expect(
+      extractApiError(
+        { response: { status: 403, data: { detail: "CSRF token mismatch" } } },
+        "Fallback"
+      )
+    ).toContain("CSRF");
+    expect(
+      extractApiError(
+        { response: { status: 400, data: { detail: "Password must not exceed 72 UTF-8 bytes" } } },
+        "Fallback"
+      )
+    ).toContain("72 байта");
+    expect(
+      extractApiError(
+        { response: { status: 400, data: { detail: "Password must not exceed 72 bytes" } } },
+        "Fallback"
+      )
+    ).toContain("72 байта");
+    expect(
+      extractApiError(
+        { response: { status: 409, data: { detail: "User was modified by another user" } } },
+        "Fallback"
+      )
+    ).toBe("Данные пользователя были изменены другим администратором. Обновите страницу");
+    expect(
+      extractApiError(
+        {
+          response: {
+            status: 400,
+            data: { detail: "Managers must use change-password for their own account" },
+          },
+        },
+        "Fallback"
+      )
+    ).toBe("Для смены собственного пароля используйте «Сменить пароль» в меню профиля");
+    expect(
+      extractApiError(
+        {
+          response: {
+            status: 400,
+            data: { detail: "Cannot deactivate or demote technician with active requests" },
+          },
+        },
+        "Fallback"
+      )
+    ).toContain("активные заявки");
+    expect(
+      extractApiError(
+        { response: { status: 400, data: { detail: "Technician must be assigned first" } } },
+        "Fallback"
+      )
+    ).toBe("Сначала назначьте техника на заявку");
+    expect(
+      extractApiError(
+        {
+          response: {
+            status: 409,
+            data: { detail: "Machine with this serial number already exists with different name" },
+          },
+        },
+        "Fallback"
+      )
+    ).toContain("серийным номером");
+
     const passthroughErr = { response: { status: 400, data: { detail: "Custom detail" } } };
     expect(extractApiError(passthroughErr, "Fallback")).toBe("Custom detail");
 
@@ -92,6 +195,33 @@ describe("utils", () => {
     );
     expect(getSafeCallbackUrl(null, "/client/dashboard")).toBe("/client/dashboard");
     expect(getSafeCallbackUrl("", "/client/dashboard")).toBe("/client/dashboard");
+    expect(getSafeCallbackUrl("/login", "/client/dashboard")).toBe("/client/dashboard");
+    expect(getSafeCallbackUrl("/register?x=1", "/client/dashboard")).toBe("/client/dashboard");
+    expect(getSafeCallbackUrl("/manager/users", "/client/dashboard", "client")).toBe(
+      "/client/dashboard"
+    );
+    expect(getSafeCallbackUrl("/client/requests/123", "/client/dashboard", "client")).toBe(
+      "/client/requests/123"
+    );
+    expect(getSafeCallbackUrl("/manager/users", "/manager/dashboard", "manager")).toBe(
+      "/manager/users"
+    );
+  });
+
+  it("validates strong password strength (3-of-4 classes, weak markers, UTF-8 bytes)", () => {
+    expect(validatePasswordStrength("")).toBe("Пароль обязателен");
+    expect(validatePasswordStrength(" Stankevich2026!")).toContain("пробелом");
+    expect(validatePasswordStrength("Short1A")).toContain("12 символов");
+    expect(validatePasswordStrength("абвгдЕЖЗИКЛМН1".repeat(3))).toContain("72 байта");
+    expect(getUtf8ByteLength("Я".repeat(37))).toBe(74);
+    expect(validatePasswordStrength("onlylowercaseandmore")).toContain("3 категории");
+    expect(validatePasswordStrength("StankevichOnlyLetters")).toContain("3 категории");
+    expect(validatePasswordStrength("Stankevich!@#")).toBeNull();
+    expect(validatePasswordStrength("MyPassword123!")).toContain("словарное");
+    expect(validatePasswordStrength("SuperQwerty99!")).toContain("словарное");
+    expect(validatePasswordStrength("Change_Me_2026!")).toContain("словарное");
+    expect(validatePasswordStrength("Stankevich123")).toContain("распространённый");
+    expect(validatePasswordStrength("Stankevich2026!")).toBeNull();
   });
 
   it("escapes CSV cells and mitigates CSV formula injection", () => {
@@ -128,12 +258,15 @@ describe("utils", () => {
     expect(formatStatusLabel(undefined)).toBe("");
 
     expect(formatLocalDateInput(new Date(2026, 4, 7))).toBe("2026-05-07");
-    const startIso = formatLocalDateRangeBoundary("2026-05-07", false);
-    const endIso = formatLocalDateRangeBoundary("2026-05-07", true);
+    const startIso = formatLocalDateRangeBoundary("2026-05-07", false)!;
+    const endIso = formatLocalDateRangeBoundary("2026-05-07", true)!;
     expect(new Date(startIso).getFullYear()).toBe(2026);
     expect(new Date(startIso).getHours()).toBe(0);
     expect(new Date(endIso).getHours()).toBe(23);
     expect(new Date(endIso).getMilliseconds()).toBe(999);
+    expect(formatLocalDateRangeBoundary("", false)).toBeNull();
+    expect(formatLocalDateRangeBoundary("2026-02-31", true)).toBeNull();
+    expect(formatLocalDateRangeBoundary("invalid", false)).toBeNull();
   });
 
   it("sanitizes download filenames strictly by MIME extension", () => {

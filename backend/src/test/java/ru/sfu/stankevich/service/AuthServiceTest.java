@@ -21,12 +21,15 @@ import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
 import ru.sfu.stankevich.repository.UserRepository;
 import ru.sfu.stankevich.security.JwtService;
+import ru.sfu.stankevich.web.dto.ChangePasswordRequest;
 import ru.sfu.stankevich.web.dto.LoginRequest;
 import ru.sfu.stankevich.web.dto.RegisterRequest;
 import ru.sfu.stankevich.web.dto.UserDto;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
+
+    private static final String DEMO_PWD = "Stankevich2026!";
 
     @Mock private UserRepository userRepository;
     @Mock private PasswordEncoder passwordEncoder;
@@ -44,14 +47,14 @@ class AuthServiceTest {
         RegisterRequest payload =
                 new RegisterRequest(
                         "  Client.New@Test.COM ",
-                        "password123",
+                        DEMO_PWD,
                         "  Иванов Иван  ",
                         "  ООО Станок  ",
                         "  ");
         UUID createdId = UUID.randomUUID();
 
         when(userRepository.existsByEmail("client.new@test.com")).thenReturn(false);
-        when(passwordEncoder.encode("password123")).thenReturn("$2a$10$hashed");
+        when(passwordEncoder.encode(DEMO_PWD)).thenReturn("$2a$12$hashed");
         when(userRepository.save(any(User.class)))
                 .thenAnswer(
                         inv -> {
@@ -73,6 +76,7 @@ class AuthServiceTest {
         assertThat(saved.getRole()).isEqualTo(Role.CLIENT);
         assertThat(saved.isActive()).isTrue();
         assertThat(session.token()).isEqualTo("jwt-token");
+        assertThat(session.tokenVersion()).isZero();
         assertThat(session.user().role()).isEqualTo(Role.CLIENT);
     }
 
@@ -84,11 +88,7 @@ class AuthServiceTest {
                         () ->
                                 authService.register(
                                         new RegisterRequest(
-                                                "dup@test.com",
-                                                "password123",
-                                                "Test User",
-                                                null,
-                                                null)))
+                                                "dup@test.com", DEMO_PWD, "Test User", null, null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
                         ex -> {
@@ -101,16 +101,17 @@ class AuthServiceTest {
     @Test
     void loginSucceedsForActiveUserWithValidPasswordAndTokenVersion() {
         UUID userId = UUID.randomUUID();
-        User user = buildUser(userId, "manager@test.com", "$2a$10$hash", Role.MANAGER, true);
+        User user = buildUser(userId, "manager@test.com", "$2a$12$hash", Role.MANAGER, true);
         user.setTokenVersion(2);
         when(userRepository.findByEmail("manager@test.com")).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches("password123", "$2a$10$hash")).thenReturn(true);
+        when(passwordEncoder.matches(DEMO_PWD, "$2a$12$hash")).thenReturn(true);
         when(jwtService.generateToken(userId, 2)).thenReturn("jwt-ok");
 
         AuthService.AuthSession session =
-                authService.login(new LoginRequest(" MANAGER@Test.com ", "password123"));
+                authService.login(new LoginRequest(" MANAGER@Test.com ", DEMO_PWD));
 
         assertThat(session.token()).isEqualTo("jwt-ok");
+        assertThat(session.tokenVersion()).isEqualTo(2);
         assertThat(session.user().email()).isEqualTo("manager@test.com");
     }
 
@@ -143,9 +144,9 @@ class AuthServiceTest {
     void loginRejectsDisabledAccountWithUnifiedUnauthorized() {
         User disabled = buildUser(UUID.randomUUID(), "off@test.com", "hash", Role.CLIENT, false);
         when(userRepository.findByEmail("off@test.com")).thenReturn(Optional.of(disabled));
-        when(passwordEncoder.matches("password123", "hash")).thenReturn(true);
+        when(passwordEncoder.matches(DEMO_PWD, "hash")).thenReturn(true);
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("off@test.com", "password123")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("off@test.com", DEMO_PWD)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
                         ex -> {
@@ -153,6 +154,43 @@ class AuthServiceTest {
                             assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
                             assertThat(apiEx.getDetail()).isEqualTo("Invalid credentials");
                         });
+    }
+
+    @Test
+    void changePasswordVerifiesCurrentUpdatesHashIncrementsTokenVersion() {
+        UUID userId = UUID.randomUUID();
+        User user = buildUser(userId, "u@test.com", "$2a$12$old", Role.CLIENT, true);
+        user.setTokenVersion(3);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("WrongOld2025!", "$2a$12$old")).thenReturn(false);
+
+        assertThatThrownBy(
+                        () ->
+                                authService.changePassword(
+                                        userId,
+                                        new ChangePasswordRequest("WrongOld2025!", "NewPass2026!")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+                            assertThat(apiEx.getDetail())
+                                    .isEqualTo("Current password is incorrect");
+                        });
+
+        when(passwordEncoder.matches(DEMO_PWD, "$2a$12$old")).thenReturn(true);
+        when(passwordEncoder.encode("NewStrong2026!")).thenReturn("$2a$12$new");
+        when(userRepository.saveAndFlush(user)).thenReturn(user);
+        when(jwtService.generateToken(userId, 4)).thenReturn("jwt-refreshed");
+
+        AuthService.AuthSession refreshed =
+                authService.changePassword(
+                        userId, new ChangePasswordRequest(DEMO_PWD, "NewStrong2026!"));
+
+        assertThat(user.getPasswordHash()).isEqualTo("$2a$12$new");
+        assertThat(user.getTokenVersion()).isEqualTo(4);
+        assertThat(refreshed.token()).isEqualTo("jwt-refreshed");
+        assertThat(refreshed.tokenVersion()).isEqualTo(4);
     }
 
     @Test

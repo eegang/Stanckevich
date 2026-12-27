@@ -3,52 +3,68 @@ package ru.sfu.stankevich.web;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.sfu.stankevich.domain.User;
 import ru.sfu.stankevich.domain.UserAuditLog;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
 import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
+import ru.sfu.stankevich.repository.RepairRequestRepository;
 import ru.sfu.stankevich.repository.UserAuditLogRepository;
 import ru.sfu.stankevich.repository.UserRepository;
 import ru.sfu.stankevich.security.UserPrincipal;
 import ru.sfu.stankevich.web.dto.CreateUserPayload;
+import ru.sfu.stankevich.web.dto.ResetPasswordPayload;
 import ru.sfu.stankevich.web.dto.TechnicianOptionDto;
 import ru.sfu.stankevich.web.dto.UpdateUserPayload;
+import ru.sfu.stankevich.web.dto.UserAuditLogDto;
 import ru.sfu.stankevich.web.dto.UserDto;
 
 @RestController
 @RequestMapping("/users")
+@Validated
 public class UserController {
+
+    private static final List<RequestStatus> ACTIVE_REQUEST_STATUSES =
+            List.of(RequestStatus.IN_PROGRESS, RequestStatus.PAUSED);
 
     private final UserRepository userRepository;
     private final UserAuditLogRepository userAuditLogRepository;
+    private final RepairRequestRepository repairRequestRepository;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
 
     public UserController(
             UserRepository userRepository,
             UserAuditLogRepository userAuditLogRepository,
+            RepairRequestRepository repairRequestRepository,
             PasswordEncoder passwordEncoder,
             ObjectMapper objectMapper) {
         this.userRepository = userRepository;
         this.userAuditLogRepository = userAuditLogRepository;
+        this.repairRequestRepository = repairRequestRepository;
         this.passwordEncoder = passwordEncoder;
         this.objectMapper = objectMapper;
     }
@@ -88,6 +104,19 @@ public class UserController {
                 .toList();
     }
 
+    @GetMapping("/audit")
+    @Transactional(readOnly = true)
+    public List<UserAuditLogDto> listAuditLogs(
+            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+        requireManager(currentUser);
+        return userAuditLogRepository
+                .findAllByOrderByCreatedAtDesc(PageRequest.of(0, limit))
+                .stream()
+                .map(UserAuditLogDto::from)
+                .toList();
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
@@ -110,7 +139,7 @@ public class UserController {
         user.setRole(payload.role());
         user.setActive(true);
 
-        User saved = userRepository.save(user);
+        User saved = userRepository.saveAndFlush(user);
 
         Map<String, Object> createdSnapshot = new LinkedHashMap<>();
         createdSnapshot.put("email", saved.getEmail());
@@ -149,6 +178,10 @@ public class UserController {
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
 
+        if (payload.version() != null && !Objects.equals(user.getVersion(), payload.version())) {
+            throw new ApiException(HttpStatus.CONFLICT, "User was modified by another user");
+        }
+
         boolean removesActiveManager =
                 user.getRole() == Role.MANAGER
                         && user.isActive()
@@ -161,6 +194,21 @@ public class UserController {
                         HttpStatus.BAD_REQUEST,
                         "Cannot demote or deactivate the last active manager");
             }
+        }
+
+        // M-2.2: Do not leave active requests stranded on a deactivated or demoted technician
+        boolean removesActiveTechnician =
+                user.getRole() == Role.TECHNICIAN
+                        && user.isActive()
+                        && ((payload.role() != null && payload.role() != Role.TECHNICIAN)
+                                || Boolean.FALSE.equals(payload.isActive()));
+        if (removesActiveTechnician
+                && repairRequestRepository.countByAssignedToIdAndStatusIn(
+                                id, ACTIVE_REQUEST_STATUSES)
+                        > 0) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Cannot deactivate or demote technician with active requests");
         }
 
         Map<String, Object> oldValues = new LinkedHashMap<>();
@@ -213,11 +261,40 @@ public class UserController {
             user.incrementTokenVersion();
         }
 
-        User saved = userRepository.save(user);
+        User saved = userRepository.saveAndFlush(user);
         if (!newValues.isEmpty()) {
             recordUserAudit(saved, currentUser.id(), "user_updated", oldValues, newValues);
         }
         return UserDto.from(saved);
+    }
+
+    @PostMapping("/{id}/reset-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    public void resetPassword(
+            @PathVariable UUID id,
+            @Valid @RequestBody ResetPasswordPayload payload,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+        requireManager(currentUser);
+
+        if (id.equals(currentUser.id())) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Managers must use change-password for their own account");
+        }
+
+        User user =
+                userRepository
+                        .findById(id)
+                        .orElseThrow(
+                                () -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
+
+        user.setPasswordHash(passwordEncoder.encode(payload.newPassword()));
+        user.incrementTokenVersion();
+        User saved = userRepository.saveAndFlush(user);
+
+        recordUserAudit(
+                saved, currentUser.id(), "password_reset", null, Map.of("sessions_revoked", true));
     }
 
     private void recordUserAudit(

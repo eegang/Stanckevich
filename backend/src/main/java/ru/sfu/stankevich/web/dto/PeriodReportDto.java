@@ -10,11 +10,31 @@ public record PeriodReportDto(
         long total,
         StatusStatsDto byStatus,
         List<TechnicianWorkloadDto> byTechnician,
-        List<RequestDto> requests) {
+        List<RequestDto> requests,
+        boolean truncated,
+        int returnedCount) {
 
     public PeriodReportDto {
         byTechnician = byTechnician == null ? List.of() : List.copyOf(byTechnician);
         requests = requests == null ? List.of() : List.copyOf(requests);
+    }
+
+    public PeriodReportDto(
+            Instant from,
+            Instant to,
+            long total,
+            StatusStatsDto byStatus,
+            List<TechnicianWorkloadDto> byTechnician,
+            List<RequestDto> requests) {
+        this(
+                from,
+                to,
+                total,
+                byStatus,
+                byTechnician,
+                requests,
+                total > (requests == null ? 0 : requests.size()),
+                requests == null ? 0 : requests.size());
     }
 
     public record TechnicianWorkloadDto(
