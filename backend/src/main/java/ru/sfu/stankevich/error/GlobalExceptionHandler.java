@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -16,6 +17,9 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -23,6 +27,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -40,6 +46,7 @@ public class GlobalExceptionHandler {
         String message =
                 ex.getBindingResult().getFieldErrors().stream()
                         .map(FieldError::getDefaultMessage)
+                        .filter(msg -> msg != null && !msg.isBlank())
                         .collect(Collectors.joining("; "));
         if (message.isBlank()) {
             message = "Validation error";
@@ -64,7 +71,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ResponseEntity<ErrorResponse> handleMethodValidation(
             HandlerMethodValidationException ex) {
-        return problem(HttpStatus.UNPROCESSABLE_ENTITY, "validation-error", "Validation error");
+        String message =
+                ex.getParameterValidationResults().stream()
+                        .flatMap(result -> result.getResolvableErrors().stream())
+                        .map(MessageSourceResolvable::getDefaultMessage)
+                        .filter(msg -> msg != null && !msg.isBlank())
+                        .collect(Collectors.joining("; "));
+        if (message.isBlank()) {
+            message = "Validation error";
+        }
+        return problem(HttpStatus.UNPROCESSABLE_ENTITY, "validation-error", message);
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
@@ -73,6 +89,37 @@ public class GlobalExceptionHandler {
                 HttpStatus.PAYLOAD_TOO_LARGE,
                 "payload-too-large",
                 "File size exceeds maximum limit of 10MB");
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNotFound(NoResourceFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, "not-found", "Resource not found");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotAllowed(
+            HttpRequestMethodNotSupportedException ex) {
+        return problem(
+                HttpStatus.METHOD_NOT_ALLOWED,
+                "method-not-allowed",
+                "HTTP method '" + ex.getMethod() + "' is not supported");
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleUnsupportedMediaType(
+            HttpMediaTypeNotSupportedException ex) {
+        return problem(
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                "unsupported-media-type",
+                "Unsupported media type");
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ErrorResponse> handleMissingPart(MissingServletRequestPartException ex) {
+        return problem(
+                HttpStatus.BAD_REQUEST,
+                "bad-request",
+                "Missing required multipart part '" + ex.getRequestPartName() + "'");
     }
 
     @ExceptionHandler({
@@ -94,6 +141,20 @@ public class GlobalExceptionHandler {
         }
         LOG.debug("Bad request: {}", ex.getMessage());
         return problem(HttpStatus.BAD_REQUEST, "bad-request", detail);
+    }
+
+    @ExceptionHandler(ErrorResponseException.class)
+    public ResponseEntity<ErrorResponse> handleErrorResponseException(ErrorResponseException ex) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        if (status == null) {
+            status = HttpStatus.BAD_REQUEST;
+        }
+        String slug = status.name().toLowerCase(Locale.ROOT).replace('_', '-');
+        String detail = ex.getBody().getDetail();
+        if (detail == null || detail.isBlank()) {
+            detail = status.getReasonPhrase();
+        }
+        return problem(status, slug, detail);
     }
 
     @ExceptionHandler({

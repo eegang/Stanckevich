@@ -30,7 +30,7 @@
 Единый источник истины для цепочки миграций размещён в каталоге `backend/src/main/resources/db/migration/` (используется одновременно Spring Boot при запуске, `flyway-maven-plugin` и корневым файлом `flyway.conf`):
 1. `V001__create_tables.sql` — создание таблиц и типов данных;
 2. `V002__add_constraints.sql` — первичные/внешние ключи (`RESTRICT`/`CASCADE`/`SET NULL`), `UNIQUE` и `CHECK`;
-3. `V004__add_indexes_and_comments.sql` — целевые индексы и метаданные `COMMENT ON` (демо-сиды `V003` изолированы в `backend/src/main/resources/db/seed/` для `dev`-профиля);
+3. `V004__add_indexes_and_comments.sql` — целевые индексы и метаданные `COMMENT ON` (демо-данные вынесены из Flyway в `@Profile({"dev", "test"})` `DevSeedRunner`, чтобы не ломать валидацию при переключении профилей);
 4. `V005__version_and_idempotency.sql` — колонка оптимистичной блокировки `version` и таблица идемпотентности `idempotency_keys`.
 
 ## Последствия

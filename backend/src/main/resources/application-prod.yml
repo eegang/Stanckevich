@@ -22,6 +22,10 @@ springdoc:
 app:
   jwt:
     secret: ${JWT_SECRET:}
+  bootstrap:
+    manager-email: ${BOOTSTRAP_MANAGER_EMAIL:}
+    manager-password: ${BOOTSTRAP_MANAGER_PASSWORD:}
+    manager-full-name: ${BOOTSTRAP_MANAGER_FULL_NAME:Системный администратор}
 
 logging:
   level:

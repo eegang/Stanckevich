@@ -8,9 +8,15 @@ public record UpdateRequestPayload(
         RequestStatus status,
         UUID assignedTo,
         @Size(max = 5000, message = "Internal notes are too long") String internalNotes,
-        @Size(max = 2000, message = "Comment is too long") String comment) {
+        @Size(max = 2000, message = "Comment is too long") String comment,
+        Long version) {
 
     public UpdateRequestPayload(RequestStatus status, UUID assignedTo, String internalNotes) {
-        this(status, assignedTo, internalNotes, null);
+        this(status, assignedTo, internalNotes, null, null);
+    }
+
+    public UpdateRequestPayload(
+            RequestStatus status, UUID assignedTo, String internalNotes, String comment) {
+        this(status, assignedTo, internalNotes, comment, null);
     }
 }

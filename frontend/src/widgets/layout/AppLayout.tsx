@@ -1,5 +1,5 @@
 import { useMemo, useState, type ElementType, type ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   ListChecks,
@@ -38,7 +38,7 @@ const navMap: Record<string, NavItem[]> = {
   ],
 };
 
-export function AppLayout({ children }: { children: ReactNode }) {
+export function AppLayout({ children }: { children?: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
@@ -47,7 +47,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const items = useMemo(() => (user ? navMap[user.role] || [] : []), [user]);
 
   if (!user) {
-    return <>{children}</>;
+    return <>{children ?? <Outlet />}</>;
   }
 
   const handleLogout = () => {
@@ -136,7 +136,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-8 overflow-auto">{children}</main>
+        <main className="flex-1 p-4 lg:p-8 overflow-auto">{children ?? <Outlet />}</main>
       </div>
     </div>
   );

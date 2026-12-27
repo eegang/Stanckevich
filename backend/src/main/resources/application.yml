@@ -21,6 +21,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # Legacy DBs/backups created before DevSeedRunner may record V003 in flyway_schema_history;
+    # ignoring missing versioned migrations allows clean validation without db/seed.
+    ignore-migration-patterns:
+      - "versioned:missing"
   jackson:
     property-naming-strategy: SNAKE_CASE
     default-property-inclusion: always
@@ -32,12 +36,6 @@ spring:
     multipart:
       max-file-size: 10MB
       max-request-size: 12MB
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
 
 springdoc:
   api-docs:
@@ -56,3 +54,11 @@ app:
   webhook:
     url: ${WEBHOOK_URL:}
     timeout-ms: ${WEBHOOK_TIMEOUT_MS:3000}
+  bootstrap:
+    manager-email: ${BOOTSTRAP_MANAGER_EMAIL:}
+    manager-password: ${BOOTSTRAP_MANAGER_PASSWORD:}
+    manager-full-name: ${BOOTSTRAP_MANAGER_FULL_NAME:Системный администратор}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    max-requests: ${RATE_LIMIT_MAX_REQUESTS:20}
+    window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}

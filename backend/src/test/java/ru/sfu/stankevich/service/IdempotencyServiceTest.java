@@ -125,5 +125,8 @@ class IdempotencyServiceTest {
 
         when(repository.deleteExpired(NOW)).thenReturn(3);
         assertThat(service.purgeExpired()).isEqualTo(3);
+
+        service.purgeExpiredScheduled();
+        verify(repository, org.mockito.Mockito.times(2)).deleteExpired(NOW);
     }
 }

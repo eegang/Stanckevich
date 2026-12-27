@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Min;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,8 +38,9 @@ public class NotificationController {
     public List<NotificationDto> list(
             @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit,
             @AuthenticationPrincipal UserPrincipal currentUser) {
-        return notificationRepository.findAllByUserIdOrderByCreatedAtDesc(currentUser.id()).stream()
-                .limit(limit)
+        return notificationRepository
+                .findAllByUserIdOrderByCreatedAtDesc(currentUser.id(), PageRequest.of(0, limit))
+                .stream()
                 .map(NotificationDto::from)
                 .toList();
     }

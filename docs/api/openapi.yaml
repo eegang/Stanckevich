@@ -89,6 +89,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -117,8 +119,14 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -221,7 +229,7 @@ paths:
           $ref: '#/components/responses/InternalServerError'
     post:
       tags: [Requests]
-      summary: Создание новой заявки на ремонт
+      summary: Создание новой заявки на ремонт (только для роли client)
       operationId: createRequest
       security:
         - bearerAuth: []
@@ -251,6 +259,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -506,6 +516,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
@@ -547,6 +559,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
@@ -586,7 +600,7 @@ paths:
           $ref: '#/components/responses/InternalServerError'
     post:
       tags: [Comments]
-      summary: Добавление комментария к заявке
+      summary: Добавление комментария к заявке (недоступно для завершённых заявок `done`)
       operationId: createComment
       security:
         - bearerAuth: []
@@ -628,7 +642,7 @@ paths:
     post:
       tags: [Attachments]
       summary: Загрузка фотографии или документа к заявке
-      description: Проверяются MIME-тип и magic bytes (PNG, JPEG, WEBP, PDF). Максимальный размер файла — 10 МБ.
+      description: Проверяются MIME-тип и magic bytes (PNG, JPEG, WEBP, PDF). Максимальный размер файла — 10 МБ, не более 10 вложений на заявку; загрузка к завершённой заявке (`done`) запрещена.
       operationId: uploadAttachment
       security:
         - bearerAuth: []
@@ -660,6 +674,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -923,6 +939,79 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Users]
+      summary: Создание пользователя с любой ролью (только для менеджера)
+      operationId: createUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserPayload'
+      responses:
+        '201':
+          description: Пользователь создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор пользователя (UUID)
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [Users]
+      summary: Частичное обновление пользователя — роль, статус активности и профиль (только для менеджера)
+      description: Менеджер не может деактивировать самого себя или понизить собственную роль (`400 Bad Request`).
+      operationId: updateUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserPayload'
+      responses:
+        '200':
+          description: Пользователь обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /users/technicians:
     get:
@@ -999,6 +1088,17 @@ components:
             title: Not Found
             status: 404
             detail: Request not found
+    MethodNotAllowed:
+      description: HTTP-метод не поддерживается для данного ресурса (405 Method Not Allowed)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/method-not-allowed
+            title: Method Not Allowed
+            status: 405
+            detail: Request method 'DELETE' is not supported
     Conflict:
       description: Конфликт целостности данных или оптимистичной блокировки (409 Conflict)
       content:
@@ -1009,7 +1109,7 @@ components:
             type: https://stankevich.sfu.ru/problems/conflict
             title: Conflict
             status: 409
-            detail: Email already registered
+            detail: Request was modified by another user
     PayloadTooLarge:
       description: Размер загружаемого файла превышает 10 МБ (413 Payload Too Large)
       content:
@@ -1021,6 +1121,17 @@ components:
             title: Payload Too Large
             status: 413
             detail: File size exceeds maximum allowed limit (10 MB)
+    UnsupportedMediaType:
+      description: Неподдерживаемый тип содержимого (415 Unsupported Media Type)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/unsupported-media-type
+            title: Unsupported Media Type
+            status: 415
+            detail: Content-Type is not supported
     UnprocessableEntity:
       description: Ошибка валидации входной схемы (422 Unprocessable Entity)
       content:
@@ -1032,6 +1143,23 @@ components:
             title: Unprocessable Entity
             status: 422
             detail: Description is required
+    TooManyRequests:
+      description: Превышен лимит частоты запросов (429 Too Many Requests)
+      headers:
+        Retry-After:
+          description: Время в секундах до повторной попытки
+          schema:
+            type: integer
+            example: 60
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://stankevich.sfu.ru/problems/too-many-requests
+            title: Too Many Requests
+            status: 429
+            detail: Too many requests. Please try again later.
     InternalServerError:
       description: Внутренняя ошибка сервера (500 Internal Server Error)
       content:
@@ -1148,6 +1276,47 @@ components:
         token:
           type: string
 
+    CreateUserPayload:
+      type: object
+      required: [email, password, full_name, role]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          minLength: 6
+          maxLength: 72
+        full_name:
+          type: string
+          maxLength: 150
+        role:
+          $ref: '#/components/schemas/Role'
+        company_name:
+          type: string
+          maxLength: 150
+        phone:
+          type: string
+          maxLength: 30
+
+    UpdateUserPayload:
+      type: object
+      properties:
+        full_name:
+          type: string
+          maxLength: 150
+        company_name:
+          type: string
+          maxLength: 150
+        phone:
+          type: string
+          maxLength: 30
+        role:
+          $ref: '#/components/schemas/Role'
+        is_active:
+          type: boolean
+
     CreateRequestPayload:
       type: object
       required: [machine_name, machine_type, description, contact_person]
@@ -1166,6 +1335,7 @@ components:
           example: SN-16K20-101
         description:
           type: string
+          maxLength: 5000
           example: Посторонний шум в коробке скоростей
         contact_person:
           type: string
@@ -1182,11 +1352,18 @@ components:
           example: Сидоров Пётр
         description:
           type: string
+          maxLength: 5000
           example: Полная диагностика коробки скоростей и замена подшипников
         internal_notes:
           type: string
+          maxLength: 5000
           nullable: true
           example: Согласовано с цехом №1
+        version:
+          type: integer
+          format: int64
+          nullable: true
+          description: Ожидаемая версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
 
     UpdateRequestPayload:
       type: object
@@ -1198,9 +1375,16 @@ components:
           format: uuid
         internal_notes:
           type: string
+          maxLength: 5000
         comment:
           type: string
+          maxLength: 2000
           description: Комментарий при смене статуса (обязателен при переходе в `paused`)
+        version:
+          type: integer
+          format: int64
+          nullable: true
+          description: Ожидаемая версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
 
     AssignTechnicianPayload:
       type: object
@@ -1209,6 +1393,11 @@ components:
         technician_id:
           type: string
           format: uuid
+        version:
+          type: integer
+          format: int64
+          nullable: true
+          description: Ожидаемая версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
 
     UpdateStatusPayload:
       type: object
@@ -1218,6 +1407,12 @@ components:
           $ref: '#/components/schemas/RequestStatus'
         comment:
           type: string
+          maxLength: 2000
+        version:
+          type: integer
+          format: int64
+          nullable: true
+          description: Ожидаемая версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
 
     RequestDto:
       type: object
@@ -1255,6 +1450,11 @@ components:
         internal_notes:
           type: string
           nullable: true
+        version:
+          type: integer
+          format: int64
+          nullable: true
+          description: Версия записи для оптимистичной блокировки
         created_at:
           type: string
           format: date-time
@@ -1304,9 +1504,21 @@ components:
           type: integer
           format: int64
 
+    CommentAuthorDto:
+      type: object
+      required: [id, full_name, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+
     CommentDto:
       type: object
-      required: [id, request_id, author_id, body, is_internal, created_at]
+      required: [id, request_id, author, body, is_internal, created_at]
       properties:
         id:
           type: string
@@ -1314,9 +1526,8 @@ components:
         request_id:
           type: string
           format: uuid
-        author_id:
-          type: string
-          format: uuid
+        author:
+          $ref: '#/components/schemas/CommentAuthorDto'
         body:
           type: string
         is_internal:
@@ -1324,8 +1535,6 @@ components:
         created_at:
           type: string
           format: date-time
-        author:
-          $ref: '#/components/schemas/UserDto'
 
     CreateCommentPayload:
       type: object
@@ -1336,6 +1545,7 @@ components:
           format: uuid
         body:
           type: string
+          maxLength: 5000
         is_internal:
           type: boolean
           default: false
@@ -1364,9 +1574,18 @@ components:
           type: string
           format: date-time
 
+    AuditActorDto:
+      type: object
+      required: [full_name, role]
+      properties:
+        full_name:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+
     AuditLogDto:
       type: object
-      required: [id, request_id, performed_by, action, created_at]
+      required: [id, request_id, actor, action, created_at]
       properties:
         id:
           type: string
@@ -1374,9 +1593,8 @@ components:
         request_id:
           type: string
           format: uuid
-        performed_by:
-          type: string
-          format: uuid
+        actor:
+          $ref: '#/components/schemas/AuditActorDto'
         action:
           type: string
         old_status:
@@ -1397,8 +1615,6 @@ components:
         created_at:
           type: string
           format: date-time
-        actor:
-          $ref: '#/components/schemas/UserDto'
 
     RequestDetailDto:
       allOf:

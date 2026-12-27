@@ -17,6 +17,10 @@ export default defineConfig({
       include: [
         "frontend/src/shared/**/*.ts",
         "frontend/src/features/**/*.ts",
+        "frontend/src/shared/ui/Modal.tsx",
+        "frontend/src/shared/ui/Pagination.tsx",
+        "frontend/src/shared/ui/SearchInput.tsx",
+        "frontend/src/shared/ui/StatusBadge.tsx",
       ],
       exclude: [
         "**/*.test.ts",

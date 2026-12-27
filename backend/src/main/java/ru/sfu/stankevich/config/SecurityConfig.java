@@ -17,16 +17,22 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import ru.sfu.stankevich.error.ErrorResponse;
+import ru.sfu.stankevich.security.AuthRateLimitFilter;
 import ru.sfu.stankevich.security.JwtAuthFilter;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
+    private final AuthRateLimitFilter authRateLimitFilter;
     private final JwtAuthFilter jwtAuthFilter;
     private final ObjectMapper objectMapper;
 
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter, ObjectMapper objectMapper) {
+    public SecurityConfig(
+            AuthRateLimitFilter authRateLimitFilter,
+            JwtAuthFilter jwtAuthFilter,
+            ObjectMapper objectMapper) {
+        this.authRateLimitFilter = authRateLimitFilter;
         this.jwtAuthFilter = jwtAuthFilter;
         this.objectMapper = objectMapper;
     }
@@ -68,6 +74,7 @@ public class SecurityConfig {
                                                                 HttpServletResponse.SC_FORBIDDEN,
                                                                 "Access denied")))
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(authRateLimitFilter, JwtAuthFilter.class)
                 .build();
     }
 

@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import ru.sfu.stankevich.domain.Comment;
 import ru.sfu.stankevich.domain.RepairRequest;
 import ru.sfu.stankevich.domain.User;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
 import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
 import ru.sfu.stankevich.repository.CommentRepository;
@@ -137,6 +138,35 @@ class CommentServiceTest {
                             ApiException apiEx = (ApiException) ex;
                             assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
                             assertThat(apiEx.getDetail()).isEqualTo("Request ID mismatch");
+                        });
+    }
+
+    @Test
+    void createRejectsCompletedRequest() {
+        UUID clientId = UUID.randomUUID();
+        UUID reqId = UUID.randomUUID();
+        RepairRequest request = buildRequest(reqId, clientId, null);
+        request.setStatus(RequestStatus.DONE);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(
+                        () ->
+                                commentService.create(
+                                        reqId,
+                                        new CreateCommentPayload(reqId, "Комментарий", false),
+                                        new UserPrincipal(
+                                                clientId,
+                                                "c@test.com",
+                                                "Client",
+                                                Role.CLIENT,
+                                                true)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            assertThat(apiEx.getDetail())
+                                    .isEqualTo("Cannot add comments to a completed request");
                         });
     }
 

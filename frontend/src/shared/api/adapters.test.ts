@@ -79,12 +79,17 @@ describe("API Adapters", () => {
     await requests.getReport({ from: "2026-01-01", to: "2026-01-31" });
     await requests.getWorkload();
     expect(http.get).toHaveBeenCalledWith("/requests/workload");
-    await requests.update("r1", { internal_notes: "note" });
-    await requests.updateStatus("r1", { status: "paused", comment: "wait" });
+    await requests.update("r1", { internal_notes: "note", version: 2 });
+    await requests.updateStatus("r1", { status: "paused", comment: "wait", version: 2 });
     await requests.assign("r1", "t1");
+    await requests.assign("r1", "t1", 3);
     await requests.getStats({ filter_type: "client" });
 
     expect(http.post).toHaveBeenCalledWith("/requests/r1/assign", { technician_id: "t1" });
+    expect(http.post).toHaveBeenCalledWith("/requests/r1/assign", {
+      technician_id: "t1",
+      version: 3,
+    });
 
     const comments = new CommentsApiAdapter(http);
     await comments.getAll("r1");
@@ -104,11 +109,7 @@ describe("API Adapters", () => {
       responseType: "blob",
       signal: controller.signal,
     });
-    expect(http.post).toHaveBeenCalledWith(
-      "/requests/r1/upload",
-      expect.any(FormData),
-      expect.objectContaining({ headers: { "Content-Type": "multipart/form-data" } })
-    );
+    expect(http.post).toHaveBeenCalledWith("/requests/r1/upload", expect.any(FormData));
 
     const audit = new AuditApiAdapter(http);
     await audit.getLogs("r1");
@@ -116,6 +117,20 @@ describe("API Adapters", () => {
     const users = new UsersApiAdapter(http);
     await users.getAll();
     await users.getTechnicians();
+    await users.create({
+      email: "tech@test.com",
+      password: "secret",
+      full_name: "Техник",
+      role: "technician",
+    });
+    await users.update("u1", { is_active: false, role: "client" });
+    expect(http.post).toHaveBeenCalledWith("/users", {
+      email: "tech@test.com",
+      password: "secret",
+      full_name: "Техник",
+      role: "technician",
+    });
+    expect(http.patch).toHaveBeenCalledWith("/users/u1", { is_active: false, role: "client" });
 
     const notifications = new NotificationsApiAdapter(http);
     await notifications.getAll();

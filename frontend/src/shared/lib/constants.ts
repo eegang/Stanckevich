@@ -18,3 +18,13 @@ export const ROLE_ROUTE: Record<Role, string> = {
   manager: "/manager/dashboard",
   technician: "/technician/dashboard",
 };
+
+export const AUDIT_ACTION_LABEL: Record<string, string> = {
+  request_created: "создал(а) заявку",
+  request_updated: "обновил(а) заявку",
+  request_replaced: "изменил(а) данные заявки",
+  assigned: "назначил(а) техника",
+  status_change: "изменил(а) статус",
+  comment_added: "добавил(а) комментарий",
+  attachment_uploaded: "прикрепил(а) файл",
+};

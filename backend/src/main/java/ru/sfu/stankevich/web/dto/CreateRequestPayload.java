@@ -11,7 +11,9 @@ public record CreateRequestPayload(
                 @Size(max = 100, message = "Machine type is too long")
                 String machineType,
         @Size(max = 100, message = "Serial number is too long") String serialNumber,
-        @NotBlank(message = "Description is required") String description,
+        @NotBlank(message = "Description is required")
+                @Size(max = 5000, message = "Description is too long")
+                String description,
         @NotBlank(message = "Contact person is required")
                 @Size(max = 150, message = "Contact person is too long")
                 String contactPerson) {}

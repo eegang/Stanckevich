@@ -1,4 +1,4 @@
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Wrench } from "lucide-react";
 import { useAuth } from "../features/auth/model/auth";
@@ -9,7 +9,10 @@ import { Button } from "../shared/ui/Button";
 import { Input } from "../shared/ui/Input";
 import type { Role } from "../shared/types";
 
-function LoginForm() {
+const SHOW_DEMO_CREDENTIALS =
+  import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_CREDENTIALS === "true";
+
+export default function LoginPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const login = useAuth((state) => state.login);
@@ -67,7 +70,10 @@ function LoginForm() {
           </div>
 
           {formError && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+            >
               {formError}
             </div>
           )}
@@ -109,32 +115,24 @@ function LoginForm() {
           </div>
         </div>
 
-        <div className="mt-6 bg-neutral-100 rounded-lg p-4 text-xs text-neutral-600 space-y-1">
-          <p className="font-medium text-neutral-700">Демо-доступ:</p>
-          <p>
-            Клиент: <code className="bg-white px-1 rounded">client@test.com</code> /{" "}
-            <code className="bg-white px-1 rounded">password123</code>
-          </p>
-          <p>
-            Менеджер: <code className="bg-white px-1 rounded">manager@test.com</code> /{" "}
-            <code className="bg-white px-1 rounded">password123</code>
-          </p>
-          <p>
-            Техник: <code className="bg-white px-1 rounded">tech1@test.com</code> /{" "}
-            <code className="bg-white px-1 rounded">password123</code>
-          </p>
-        </div>
+        {SHOW_DEMO_CREDENTIALS && (
+          <div className="mt-6 bg-neutral-100 rounded-lg p-4 text-xs text-neutral-600 space-y-1">
+            <p className="font-medium text-neutral-700">Демо-доступ:</p>
+            <p>
+              Клиент: <code className="bg-white px-1 rounded">client@test.com</code> /{" "}
+              <code className="bg-white px-1 rounded">password123</code>
+            </p>
+            <p>
+              Менеджер: <code className="bg-white px-1 rounded">manager@test.com</code> /{" "}
+              <code className="bg-white px-1 rounded">password123</code>
+            </p>
+            <p>
+              Техник: <code className="bg-white px-1 rounded">tech1@test.com</code> /{" "}
+              <code className="bg-white px-1 rounded">password123</code>
+            </p>
+          </div>
+        )}
       </div>
     </div>
-  );
-}
-
-export default function LoginPage() {
-  return (
-    <Suspense
-      fallback={<div className="min-h-screen flex items-center justify-center">Loading...</div>}
-    >
-      <LoginForm />
-    </Suspense>
   );
 }

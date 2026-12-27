@@ -8,12 +8,15 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
+import ru.sfu.stankevich.config.DevSeedRunner;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 public abstract class AbstractIntegrationTest {
 
     private static final String TEST_JWT_KEY =
@@ -51,17 +54,22 @@ public abstract class AbstractIntegrationTest {
             registry.add("spring.datasource.username", postgres::getUsername);
             registry.add("spring.datasource.password", postgres::getPassword);
         }
-        registry.add("spring.flyway.locations", () -> "classpath:db/migration,classpath:db/seed");
         registry.add("app.jwt.secret", () -> TEST_JWT_KEY);
+        registry.add("app.rate-limit.enabled", () -> "false");
         registry.add("app.storage.upload-dir", () -> tempUploadDir.toAbsolutePath().toString());
     }
 
     @BeforeAll
-    static void resetDatabase(@Autowired Flyway flyway) {
+    static void resetDatabase(
+            @Autowired Flyway flyway, @Autowired(required = false) DevSeedRunner devSeedRunner)
+            throws Exception {
         if (EXTERNAL_DB_URL != null && !EXTERNAL_DB_URL.isBlank()) {
             assertSafeTestDatabaseUrl(EXTERNAL_DB_URL);
             flyway.clean();
             flyway.migrate();
+            if (devSeedRunner != null) {
+                devSeedRunner.run(null);
+            }
         }
     }
 

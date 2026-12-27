@@ -28,6 +28,7 @@ import ru.sfu.stankevich.config.AppProperties;
 import ru.sfu.stankevich.domain.Attachment;
 import ru.sfu.stankevich.domain.RepairRequest;
 import ru.sfu.stankevich.domain.User;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
 import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
 import ru.sfu.stankevich.repository.AttachmentRepository;
@@ -453,6 +454,52 @@ class AttachmentServiceTest {
                         ex ->
                                 assertThat(((ApiException) ex).getStatus())
                                         .isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    @Test
+    void uploadRejectsCompletedRequestAndExcessAttachments() throws Exception {
+        UUID clientId = UUID.randomUUID();
+        UUID reqId = UUID.randomUUID();
+        RepairRequest doneRequest = buildRequest(reqId, clientId);
+        doneRequest.setStatus(RequestStatus.DONE);
+        UserPrincipal principal =
+                new UserPrincipal(clientId, "c@test.com", "Client", Role.CLIENT, true);
+
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(doneRequest));
+
+        MockMultipartFile png = new MockMultipartFile("file", "photo.png", "image/png", VALID_PNG);
+        assertThatThrownBy(() -> attachmentService.upload(reqId, png, principal))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            assertThat(apiEx.getDetail())
+                                    .isEqualTo("Cannot upload attachments to a completed request");
+                        });
+
+        RepairRequest activeRequest = buildRequest(reqId, clientId);
+        activeRequest.setStatus(RequestStatus.IN_PROGRESS);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(activeRequest));
+        List<Attachment> tenAttachments =
+                java.util.stream.IntStream.range(0, AttachmentService.MAX_ATTACHMENTS_PER_REQUEST)
+                        .mapToObj(i -> new Attachment())
+                        .toList();
+        when(attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(reqId))
+                .thenReturn(tenAttachments);
+
+        assertThatThrownBy(() -> attachmentService.upload(reqId, png, principal))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            assertThat(apiEx.getDetail()).contains("Maximum number of attachments");
+                        });
+
+        try (Stream<Path> files = Files.list(tempDir)) {
+            assertThat(files.count()).isZero();
+        }
     }
 
     private RepairRequest buildRequest(UUID reqId, UUID clientId) {

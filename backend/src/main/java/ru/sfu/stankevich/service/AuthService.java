@@ -1,6 +1,7 @@
 package ru.sfu.stankevich.service;
 
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -18,6 +19,13 @@ import ru.sfu.stankevich.web.dto.UserDto;
 
 @Service
 public class AuthService {
+
+    /**
+     * Valid BCrypt (cost 10) hash used when an email does not exist so login timing matches a real
+     * password verification and resists timing-based email enumeration.
+     */
+    static final String DUMMY_BCRYPT_HASH =
+            "$2a$10$Cov70q0ywlOIpWJ2pCH76uE85cwjQZ/KBeayJmX/s3Xr5YUZRQO9W";
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -55,18 +63,19 @@ public class AuthService {
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
-        User user =
-                userRepository
-                        .findByEmail(normalizedEmail)
-                        .orElseThrow(
-                                () ->
-                                        new ApiException(
-                                                HttpStatus.UNAUTHORIZED, "Invalid credentials"));
+        Optional<User> userOpt = userRepository.findByEmail(normalizedEmail);
+        if (userOpt.isEmpty()) {
+            passwordEncoder.matches(request.password(), DUMMY_BCRYPT_HASH);
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+        }
 
+        User user = userOpt.get();
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
 
+        // Checked only after valid password verification so disabled accounts are not enumerable
+        // without knowing the password.
         if (!user.isActive()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "User account is disabled");
         }

@@ -28,6 +28,7 @@ import ru.sfu.stankevich.config.AppProperties;
 import ru.sfu.stankevich.domain.Attachment;
 import ru.sfu.stankevich.domain.RepairRequest;
 import ru.sfu.stankevich.domain.User;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
 import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
 import ru.sfu.stankevich.repository.AttachmentRepository;
@@ -42,6 +43,7 @@ import ru.sfu.stankevich.web.dto.AuditLogDto;
 public class AttachmentService {
 
     public static final long MAX_FILE_SIZE_BYTES = 10L * 1024 * 1024;
+    public static final int MAX_ATTACHMENTS_PER_REQUEST = 10;
 
     private static final Logger LOG = LoggerFactory.getLogger(AttachmentService.class);
     private static final int MAX_FILENAME_LENGTH = 255;
@@ -96,6 +98,19 @@ public class AttachmentService {
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
         accessPolicy.checkCanView(currentUser, request);
+
+        if (request.getStatus() == RequestStatus.DONE) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "Cannot upload attachments to a completed request");
+        }
+        if (attachmentRepository.findAllByRequestIdOrderByCreatedAtAsc(requestId).size()
+                >= MAX_ATTACHMENTS_PER_REQUEST) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Maximum number of attachments per request ("
+                            + MAX_ATTACHMENTS_PER_REQUEST
+                            + ") exceeded");
+        }
 
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "File is empty");

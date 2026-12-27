@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.sfu.stankevich.domain.Comment;
 import ru.sfu.stankevich.domain.RepairRequest;
 import ru.sfu.stankevich.domain.User;
+import ru.sfu.stankevich.domain.enums.RequestStatus;
 import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
 import ru.sfu.stankevich.repository.CommentRepository;
@@ -69,6 +70,11 @@ public class CommentService {
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
         accessPolicy.checkCanView(currentUser, request);
+
+        if (request.getStatus() == RequestStatus.DONE) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "Cannot add comments to a completed request");
+        }
 
         if (payload.requestId() != null && !payload.requestId().equals(requestId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Request ID mismatch");

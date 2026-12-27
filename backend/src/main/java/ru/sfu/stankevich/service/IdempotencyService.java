@@ -9,8 +9,11 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.sfu.stankevich.domain.IdempotencyKey;
@@ -19,13 +22,15 @@ import ru.sfu.stankevich.repository.IdempotencyKeyRepository;
 
 /**
  * Персистентное хранилище ключей идемпотентности (БД PostgreSQL) с проверкой SHA-256 хэша тела
- * запроса и ограничением времени жизни (TTL, NFR-07).
+ * запроса, ограничением времени жизни (TTL, NFR-07) и периодической очисткой просроченных записей.
  */
 @Service
 public class IdempotencyService {
 
     public static final int MAX_KEY_LENGTH = 128;
     public static final Duration DEFAULT_TTL = Duration.ofHours(24);
+
+    private static final Logger LOG = LoggerFactory.getLogger(IdempotencyService.class);
 
     private final IdempotencyKeyRepository repository;
     private final Clock clock;
@@ -121,5 +126,14 @@ public class IdempotencyService {
     @Transactional
     public int purgeExpired() {
         return repository.deleteExpired(Instant.now(clock));
+    }
+
+    @Scheduled(fixedDelayString = "${app.idempotency.purge-interval-ms:3600000}")
+    @Transactional
+    public void purgeExpiredScheduled() {
+        int removed = purgeExpired();
+        if (removed > 0) {
+            LOG.info("Purged {} expired idempotency keys", removed);
+        }
     }
 }

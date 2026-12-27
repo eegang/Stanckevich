@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.sfu.stankevich.domain.Machine;
@@ -48,8 +49,8 @@ class NotificationServiceTest {
                 notificationService.create(
                         recipient,
                         NotificationType.REQUEST_CREATED,
-                        "New request",
-                        "Created",
+                        "Новая заявка",
+                        "Создана",
                         request);
 
         assertThat(saved.isRead()).isFalse();
@@ -69,7 +70,7 @@ class NotificationServiceTest {
     }
 
     @Test
-    void notifyCommentParticipantsNotifiesUniqueParticipantsExcludingAuthor() {
+    void notifyCommentParticipantsNotifiesUniqueParticipantsWithRussianText() {
         User client = user(UUID.randomUUID(), "Петров Алексей", Role.CLIENT);
         User tech = user(UUID.randomUUID(), "Иванов Игорь", Role.TECHNICIAN);
         User manager = user(UUID.randomUUID(), "Сидоров Олег", Role.MANAGER);
@@ -82,7 +83,17 @@ class NotificationServiceTest {
 
         notificationService.notifyCommentParticipants(req, client, false);
 
-        verify(notificationRepository, times(2)).save(any(Notification.class));
+        ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
+        verify(notificationRepository, times(2)).save(captor.capture());
+        assertThat(captor.getAllValues())
+                .allSatisfy(
+                        n -> {
+                            assertThat(n.getTitle()).isEqualTo("Новый комментарий");
+                            assertThat(n.getMessage())
+                                    .isEqualTo(
+                                            "Петров Алексей добавил комментарий к заявке «Токарный"
+                                                    + " 16К20»");
+                        });
     }
 
     @Test

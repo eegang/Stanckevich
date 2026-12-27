@@ -1,6 +1,7 @@
 package ru.sfu.stankevich;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -29,7 +30,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
 
     @Test
-    void healthAndOpenApiWorkWithoutAuth() throws Exception {
+    void healthOpenApiAndMvcErrorCodesWorkCorrectly() throws Exception {
         mockMvc.perform(get("/api/health").contextPath("/api"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ok"))
@@ -39,10 +40,37 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.openapi").exists())
                 .andExpect(jsonPath("$.paths").exists());
+
+        String managerToken = loginAndGetToken("manager@test.com", "password123");
+
+        // H1: Non-existent route -> 404 (not 500)
+        mockMvc.perform(
+                        get("/api/nonexistent-endpoint")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+
+        // H1: Unsupported HTTP method -> 405 (not 500)
+        mockMvc.perform(
+                        delete("/api/health")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.status").value(405));
+
+        // H1: Unsupported media type -> 415 (not 500)
+        mockMvc.perform(
+                        post("/api/auth/login")
+                                .contextPath("/api")
+                                .contentType(MediaType.TEXT_PLAIN)
+                                .content("not-json"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.status").value(415));
     }
 
     @Test
-    void authContractAndP1P2SecurityFixes() throws Exception {
+    void authContractP1P2AndH3UserManagementFixes() throws Exception {
         // Unauthenticated -> 401 with {"detail": "..."}
         mockMvc.perform(get("/api/auth/me").contextPath("/api"))
                 .andExpect(status().isUnauthorized())
@@ -149,10 +177,73 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2));
+
+        // H3: Manager creates a new technician via POST /api/users, then updates via PATCH
+        mockMvc.perform(
+                        post("/api/users")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                {
+                                  "email": "blocked@test.com",
+                                  "password": "password123",
+                                  "full_name": "Client Attempt",
+                                  "role": "technician"
+                                }
+                                """))
+                .andExpect(status().isForbidden());
+
+        MvcResult createdUserRes =
+                mockMvc.perform(
+                                post("/api/users")
+                                        .contextPath("/api")
+                                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                {
+                                  "email": "newtech@test.com",
+                                  "password": "password123",
+                                  "full_name": "Новый Техник",
+                                  "role": "technician",
+                                  "phone": "+7-900-000-00-00"
+                                }
+                                """))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.role").value("technician"))
+                        .andExpect(jsonPath("$.is_active").value(true))
+                        .andReturn();
+
+        String createdUserId =
+                objectMapper
+                        .readTree(createdUserRes.getResponse().getContentAsString())
+                        .get("id")
+                        .asText();
+
+        mockMvc.perform(
+                        patch("/api/users/" + createdUserId)
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"is_active\":false,\"role\":\"client\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.is_active").value(false))
+                .andExpect(jsonPath("$.role").value("client"));
+
+        // Manager cannot disable or demote self
+        mockMvc.perform(
+                        patch("/api/users/22222222-2222-2222-2222-222222222222")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"is_active\":false}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
-    void fullRequestLifecycleAndP3ThroughP6Fixes() throws Exception {
+    void fullRequestLifecycleAndP3ThroughM5Fixes() throws Exception {
         String clientToken = loginAndGetToken("client@test.com", "password123");
         String managerToken = loginAndGetToken("manager@test.com", "password123");
         String tech1Token = loginAndGetToken("tech1@test.com", "password123");
@@ -160,7 +251,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
 
         String tech1Id = "33333333-3333-3333-3333-333333333333";
 
-        // 1. Client creates request with serial_number and Idempotency-Key
+        // 1. H4: Only CLIENT can create requests; MANAGER and TECHNICIAN get 403
         String createBody =
                 """
                 {
@@ -171,6 +262,23 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                   "contact_person": "Петров Алексей"
                 }
                 """;
+        mockMvc.perform(
+                        post("/api/requests")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(createBody))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(
+                        post("/api/requests")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tech1Token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(createBody))
+                .andExpect(status().isForbidden());
+
+        // Client creates request with serial_number and Idempotency-Key
         MvcResult createRes =
                 mockMvc.perform(
                                 post("/api/requests")
@@ -181,6 +289,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                                         .content(createBody))
                         .andExpect(status().isCreated())
                         .andExpect(jsonPath("$.status").value("new"))
+                        .andExpect(jsonPath("$.version").value(0))
                         .andExpect(jsonPath("$.machine_name").value("Токарный станок 16К20"))
                         .andExpect(jsonPath("$.client_name").value("Петров Алексей"))
                         .andExpect(jsonPath("$.serial_number").value("SN-16K20-001"))
@@ -257,7 +366,7 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.serial_number").value(org.hamcrest.Matchers.nullValue()));
 
-        // Manager unread-count returns bare number >= 3 and /notifications respects limit
+        // Manager unread-count returns bare number >= 3 and /notifications respects SQL limit (M3)
         MvcResult unreadRes =
                 mockMvc.perform(
                                 get("/api/notifications/unread-count")
@@ -345,17 +454,27 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.paused").value(0))
                 .andExpect(jsonPath("$.done").value(0));
 
-        // 3. Manager assigns tech1 -> status becomes in_progress
+        // 3. Manager assigns tech1 -> status becomes in_progress and version increments
         mockMvc.perform(
                         post("/api/requests/" + requestId + "/assign")
                                 .contextPath("/api")
                                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"technician_id\":\"" + tech1Id + "\"}"))
+                                .content("{\"technician_id\":\"" + tech1Id + "\",\"version\":0}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("in_progress"))
                 .andExpect(jsonPath("$.assigned_to").value(tech1Id))
                 .andExpect(jsonPath("$.assigned_technician_name").value("Иванов Игорь"));
+
+        // M1: Stale version on PATCH returns 409 Conflict
+        mockMvc.perform(
+                        patch("/api/requests/" + requestId)
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"internal_notes\":\"stale\",\"version\":0}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Request was modified by another user"));
 
         // Unassigned tech2 gets 403
         mockMvc.perform(
@@ -434,7 +553,14 @@ class ApiContractIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].body").value("Приступили к диагностике"));
 
-        // 5. P0.2 / P6 File upload MIME + magic bytes check + authenticated download
+        // 5. H1 missing multipart part -> 400; P0.2/P6 upload MIME + magic bytes + auth download
+        mockMvc.perform(
+                        multipart("/api/requests/" + requestId + "/upload")
+                                .contextPath("/api")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
         MockMultipartFile badFile =
                 new MockMultipartFile("file", "malware.txt", "text/plain", "hello".getBytes());
         mockMvc.perform(

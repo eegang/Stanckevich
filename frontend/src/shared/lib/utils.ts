@@ -1,5 +1,7 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { AUDIT_ACTION_LABEL, STATUS_CONFIG } from "./constants";
+import type { Status } from "../types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -41,7 +43,49 @@ const RFC9457_TRANSLATIONS: Array<[RegExp, string]> = [
     "Нельзя назначить техника на завершённую заявку",
   ],
   [/^File size exceeds/i, "Размер файла превышает допустимый лимит (10 МБ)"],
+  [
+    /^Request was modified by another user$/i,
+    "Заявка была изменена другим пользователем. Данные обновлены — повторите действие.",
+  ],
+  [/^Only clients can create requests$/i, "Создавать заявки может только клиент"],
+  [/^Too many requests/i, "Слишком много запросов. Повторите попытку позже"],
+  [
+    /^Cannot (add comments|upload attachments) to a completed request/i,
+    "Нельзя изменять завершённую заявку",
+  ],
+  [/^Maximum number of attachments/i, "Превышено максимальное количество вложений к заявке"],
+  [
+    /^Cannot (deactivate|demote|disable) yourself/i,
+    "Нельзя деактивировать или понизить собственную учётную запись",
+  ],
 ];
+
+export function formatLocalDateInput(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function formatLocalDateRangeBoundary(dateStr: string, endOfDay: boolean): string {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const date = endOfDay
+    ? new Date(year, month - 1, day, 23, 59, 59, 999)
+    : new Date(year, month - 1, day, 0, 0, 0, 0);
+  return date.toISOString();
+}
+
+export function formatAuditAction(action: string): string {
+  return AUDIT_ACTION_LABEL[action] ?? action;
+}
+
+export function formatStatusLabel(status?: string): string {
+  if (!status) return "";
+  if (status in STATUS_CONFIG) {
+    return STATUS_CONFIG[status as Status].label;
+  }
+  return status;
+}
 
 export function getSafeCallbackUrl(
   callbackUrl: string | null | undefined,

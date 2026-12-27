@@ -338,6 +338,10 @@ public class RequestService {
 
     public RequestDto create(
             CreateRequestPayload payload, String idempotencyKey, UserPrincipal currentUser) {
+        if (currentUser == null || currentUser.role() != Role.CLIENT) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only clients can create requests");
+        }
+
         String normalizedKey = idempotencyService.normalizeAndValidateKey(idempotencyKey);
         String payloadHash = computeCreatePayloadHash(payload);
 
@@ -417,10 +421,10 @@ public class RequestService {
                 null);
 
         String message =
-                client.getFullName() + " created request '" + machine.getMachineName() + "'";
+                client.getFullName() + " создал заявку на «" + machine.getMachineName() + "»";
         for (User manager : userRepository.findAllByRoleAndActiveTrue(Role.MANAGER)) {
             notificationService.create(
-                    manager, NotificationType.REQUEST_CREATED, "New request", message, saved);
+                    manager, NotificationType.REQUEST_CREATED, "Новая заявка", message, saved);
         }
 
         if (normalizedKey != null) {
@@ -446,6 +450,7 @@ public class RequestService {
         if (currentUser.role() == Role.CLIENT) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Clients cannot update requests");
         }
+        assertVersionMatches(request, payload.version());
 
         User actor = userRepository.getReferenceById(currentUser.id());
         Map<String, Object> oldValues = new LinkedHashMap<>();
@@ -489,6 +494,14 @@ public class RequestService {
             if (!Objects.equals(previousId, technician.getId())) {
                 newlyAssignedTechnician = technician;
             }
+            // M5: Match assign() behavior when assigning technician to a NEW request
+            if (payload.status() == null && request.getStatus() == RequestStatus.NEW) {
+                statusTransitionPolicy.validate(RequestStatus.NEW, RequestStatus.IN_PROGRESS, null);
+                oldValues.put("status", RequestStatus.NEW.getValue());
+                newValues.put("status", RequestStatus.IN_PROGRESS.getValue());
+                request.setStatus(RequestStatus.IN_PROGRESS);
+                statusChanged = true;
+            }
         }
 
         if (payload.internalNotes() != null) {
@@ -531,6 +544,7 @@ public class RequestService {
                         .findWithRelationsById(id)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
+        assertVersionMatches(request, payload.version());
 
         // P4: Cannot assign technician to a completed request
         if (request.getStatus() == RequestStatus.DONE) {
@@ -580,16 +594,7 @@ public class RequestService {
 
         notifyAndDispatchTechnicianAssigned(saved, technician);
         if (oldStatus != nextStatus) {
-            notificationService.create(
-                    saved.getClient(),
-                    NotificationType.STATUS_CHANGED,
-                    "Request status changed",
-                    "Request '"
-                            + saved.getMachine().getMachineName()
-                            + "' moved to '"
-                            + nextStatus.getValue()
-                            + "'",
-                    saved);
+            notifyAndDispatchStatusChanged(saved);
         }
 
         return RequestDto.from(saved, currentUser.role());
@@ -611,6 +616,7 @@ public class RequestService {
         if (currentUser.role() == Role.CLIENT) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Clients cannot change request status");
         }
+        assertVersionMatches(request, payload.version());
 
         RequestStatus oldStatus = request.getStatus();
         RequestStatus nextStatus = payload.status();
@@ -650,6 +656,7 @@ public class RequestService {
         if (currentUser.role() == Role.CLIENT) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Clients cannot update requests");
         }
+        assertVersionMatches(request, payload.version());
 
         String nextContactPerson = payload.contactPerson().trim();
         String nextDescription = payload.description().trim();
@@ -702,16 +709,22 @@ public class RequestService {
         requestRepository.delete(request);
     }
 
+    private void assertVersionMatches(RepairRequest request, Long expectedVersion) {
+        if (expectedVersion != null && !Objects.equals(request.getVersion(), expectedVersion)) {
+            throw new ApiException(HttpStatus.CONFLICT, "Request was modified by another user");
+        }
+    }
+
     private void notifyAndDispatchStatusChanged(RepairRequest saved) {
         notificationService.create(
                 saved.getClient(),
                 NotificationType.STATUS_CHANGED,
-                "Request status changed",
-                "Request '"
+                "Статус заявки изменён",
+                "Заявка «"
                         + saved.getMachine().getMachineName()
-                        + "' moved to '"
-                        + saved.getStatus().getValue()
-                        + "'",
+                        + "» переведена в статус «"
+                        + statusLabelRu(saved.getStatus())
+                        + "»",
                 saved);
         webhookService.dispatchAfterCommit("status_changed", saved);
     }
@@ -720,10 +733,22 @@ public class RequestService {
         notificationService.create(
                 technician,
                 NotificationType.TECHNICIAN_ASSIGNED,
-                "You were assigned to a request",
-                "You were assigned to '" + saved.getMachine().getMachineName() + "'",
+                "Назначена заявка",
+                "Вам назначена заявка на «" + saved.getMachine().getMachineName() + "»",
                 saved);
         webhookService.dispatchAfterCommit("technician_assigned", saved);
+    }
+
+    private String statusLabelRu(RequestStatus status) {
+        if (status == null) {
+            return "";
+        }
+        return switch (status) {
+            case NEW -> "Новая";
+            case IN_PROGRESS -> "В работе";
+            case PAUSED -> "На паузе";
+            case DONE -> "Готово";
+        };
     }
 
     private Optional<RequestDto> findIdempotentReplay(
@@ -761,14 +786,22 @@ public class RequestService {
     }
 
     private Machine resolveMachine(User client, CreateRequestPayload payload, String serial) {
+        String machineName = payload.machineName().trim();
+        String machineType = payload.machineType().trim();
+
         if (serial == null) {
-            return createMachine(client, payload, null);
+            return machineRepository
+                    .findFirstByOwnerIdAndSerialNumberIsNullAndMachineNameIgnoreCaseAndMachineTypeIgnoreCase(
+                            client.getId(), machineName, machineType)
+                    .orElseGet(() -> createMachine(client, machineName, machineType, null));
         }
+
         Optional<Machine> existing =
                 machineRepository.findByOwnerIdAndSerialNumber(client.getId(), serial);
         if (existing.isPresent()) {
-            return existing.get();
+            return syncMachineMetadata(existing.get(), machineName, machineType);
         }
+
         try {
             Machine created =
                     executeInNewTransaction(
@@ -779,8 +812,8 @@ public class RequestService {
                                                 : client;
                                 Machine machine = new Machine();
                                 machine.setOwner(ownerRef);
-                                machine.setMachineName(payload.machineName().trim());
-                                machine.setMachineType(payload.machineType().trim());
+                                machine.setMachineName(machineName);
+                                machine.setMachineType(machineType);
                                 machine.setSerialNumber(serial);
                                 return machineRepository.saveAndFlush(machine);
                             });
@@ -789,17 +822,33 @@ public class RequestService {
             }
             return created;
         } catch (DataIntegrityViolationException ex) {
-            return machineRepository
-                    .findByOwnerIdAndSerialNumber(client.getId(), serial)
-                    .orElseThrow(() -> ex);
+            Machine winner =
+                    machineRepository
+                            .findByOwnerIdAndSerialNumber(client.getId(), serial)
+                            .orElseThrow(() -> ex);
+            return syncMachineMetadata(winner, machineName, machineType);
         }
     }
 
-    private Machine createMachine(User owner, CreateRequestPayload payload, String serial) {
+    private Machine syncMachineMetadata(Machine machine, String machineName, String machineType) {
+        boolean changed = false;
+        if (!machineName.isBlank() && !Objects.equals(machine.getMachineName(), machineName)) {
+            machine.setMachineName(machineName);
+            changed = true;
+        }
+        if (!machineType.isBlank() && !Objects.equals(machine.getMachineType(), machineType)) {
+            machine.setMachineType(machineType);
+            changed = true;
+        }
+        return changed ? machineRepository.save(machine) : machine;
+    }
+
+    private Machine createMachine(
+            User owner, String machineName, String machineType, String serial) {
         Machine machine = new Machine();
         machine.setOwner(owner);
-        machine.setMachineName(payload.machineName().trim());
-        machine.setMachineType(payload.machineType().trim());
+        machine.setMachineName(machineName);
+        machine.setMachineType(machineType);
         machine.setSerialNumber(serial);
         return machineRepository.save(machine);
     }

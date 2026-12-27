@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Проверка восстановления последней резервной копии в пустую БД и сверка структуры/строк
+# Проверка восстановления последней резервной копии БД и архива вложений uploads
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -28,7 +28,7 @@ export PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-stankevich}}"
 SOURCE_DB="${POSTGRES_DB:-stankevich}"
 TARGET_DB="${RESTORE_TEST_DB:-stankevich_restore_test}"
 BACKUP_ROOT="${BACKUP_LOCAL_DIR:-./backups}"
-BACKUP_CONTAINER="${BACKUP_CONTAINER:-}"
+BACKUP_CONTAINER="${BACKUP_CONTAINER:-stankevich-postgres}"
 
 validate_pg_ident() {
     local name="$1"
@@ -96,6 +96,7 @@ fi
 
 shopt -s nullglob
 DUMP_FILES=("${BACKUP_ROOT}"/weekly/*.dump "${BACKUP_ROOT}"/daily/*.dump)
+UPLOADS_FILES=("${BACKUP_ROOT}"/weekly/uploads_*.tar.gz "${BACKUP_ROOT}"/daily/uploads_*.tar.gz)
 shopt -u nullglob
 
 if [[ ${#DUMP_FILES[@]} -eq 0 ]]; then
@@ -105,8 +106,18 @@ fi
 
 LATEST_DUMP="$(ls -t "${DUMP_FILES[@]}" | head -n 1)"
 
-echo "=== Проверка целостности SHA-256 ==="
+echo "=== Проверка целостности SHA-256 (БД) ==="
 verify_sha256 "${LATEST_DUMP}.sha256"
+
+if [[ ${#UPLOADS_FILES[@]} -gt 0 ]]; then
+    LATEST_UPLOADS="$(ls -t "${UPLOADS_FILES[@]}" | head -n 1)"
+    echo "=== Проверка целостности архива вложений (${LATEST_UPLOADS}) ==="
+    if [[ -f "${LATEST_UPLOADS}.sha256" ]]; then
+        verify_sha256 "${LATEST_UPLOADS}.sha256"
+    fi
+    tar -tzf "${LATEST_UPLOADS}" >/dev/null
+    echo "[OK] Архив вложений валиден."
+fi
 
 cleanup() {
     run_psql "${PGADMIN_USER}" postgres -c "DROP DATABASE IF EXISTS \"${TARGET_DB}\" WITH (FORCE);" >/dev/null 2>&1 || true
@@ -132,6 +143,7 @@ UNION ALL SELECT 'comments', count(*) FROM comments
 UNION ALL SELECT 'attachments', count(*) FROM attachments
 UNION ALL SELECT 'audit_logs', count(*) FROM audit_logs
 UNION ALL SELECT 'notifications', count(*) FROM notifications
+UNION ALL SELECT 'idempotency_keys', count(*) FROM idempotency_keys
 ORDER BY tbl;
 "
 

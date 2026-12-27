@@ -30,11 +30,15 @@
   docker compose up -d --build
   ```
   Проверка состояния сервиса: `GET http://localhost:8080/api/health` (`{"status":"ok","database":"connected"}`), документация API (Swagger UI): `http://localhost:8080/api/swagger-ui.html`.
-- **Backend (Spring Boot, локальный запуск на Java 21):**
+- **Backend (Spring Boot, локальный запуск в режиме разработки на Java 21):**
   ```bash
-  ./backend/mvnw -f backend/pom.xml spring-boot:run
+  npm run dev:backend
+  # или напрямую:
+  SPRING_PROFILES_ACTIVE=dev ./backend/mvnw -f backend/pom.xml spring-boot:run
   ```
-  Параметры подключения к PostgreSQL и JWT задаются в `backend/src/main/resources/application.yml` (`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `JWT_SECRET`). Схема БД и демо-пользователи (`client@test.com`, `manager@test.com`, `tech1@test.com`, `tech2@test.com`, пароль `password123`) создаются автоматически через Flyway.
+  Параметры подключения к PostgreSQL, JWT, rate limiting (`RATE_LIMIT_ENABLED`, `RATE_LIMIT_MAX_REQUESTS`, `RATE_LIMIT_WINDOW_SECONDS`) и бутстрапа менеджера задаются через переменные окружения (см. [`.env.example`](.env.example) и `backend/src/main/resources/application*.yml`).
+  - В профиле **`dev`** (`SPRING_PROFILES_ACTIVE=dev`) `DevSeedRunner` идемпотентно создаёт демо-пользователей (`client@test.com`, `manager@test.com`, `tech1@test.com`, `tech2@test.com`, `client2@test.com`, пароль `password123`) и демонстрационные заявки.
+  - В профиле **`prod`** (по умолчанию в Docker Compose) демо-аккаунты **не создаются**, а `JWT_SECRET` (минимум 32 байта) обязателен. Для первичной инициализации администратора задайте в `.env` переменные `BOOTSTRAP_MANAGER_EMAIL` и `BOOTSTRAP_MANAGER_PASSWORD` (`ProdBootstrapRunner` создаст первого активного `MANAGER`, если его ещё нет), после чего дальнейшее управление пользователями доступно через `POST /api/users`, `PATCH /api/users/{id}` и экран `/manager/users`.
 - **Тесты Backend (JUnit 5 + Testcontainers / PostgreSQL):**
   ```bash
   ./backend/mvnw -f backend/pom.xml test -Dtest='*Test,!*IntegrationTest,!*ApplicationTests' jacoco:report
@@ -47,7 +51,7 @@
   ```
 - **Контроль качества кода и статический анализ:**
   ```bash
-  npm run format:check && npm run lint:frontend
+  npm run format:check && npm run lint:frontend && npm run typecheck:tests
   npm run lint:backend && npm run analyze:backend
   ```
 - **Автоматическая проверка перед коммитом (Git-хуки):**
@@ -55,12 +59,12 @@
   pre-commit install
   pre-commit run --all-files
   ```
-- **Миграции БД (Flyway) и резервное копирование (PostgreSQL):**
+- **Миграции БД (Flyway) и резервное копирование (PostgreSQL + вложения `uploads`):**
   ```bash
   npm run db:migrate          # накат миграций Flyway из backend/src/main/resources/db/migration/
   npm run db:info             # статус миграций (flyway_schema_history)
-  npm run db:backup:full      # полное резервное копирование (pg_dump -Fc)
-  npm run db:restore:verify   # проверка восстановления в чистую БД
+  npm run db:backup:full      # полное резервное копирование БД (pg_dump -Fc) и volume uploads (UPLOADS_VOLUME)
+  npm run db:restore:verify   # проверка восстановления БД и целостности архива вложений
   ```
 - **API, OpenAPI и тестирование контракта (Модуль 6):**
   - Базовый URL API (Spring Boot): `http://localhost:8080/api`
@@ -138,7 +142,7 @@
   - Frontend (Vite dev / preview): `http://localhost:5173` (`npm --prefix frontend run dev`)
   - Backend API (Spring Boot): `http://localhost:8080/api`
   - Mock-сервер OpenAPI (Prism): `http://localhost:4010` (`npm run api:mock`)
-  - Тестовые учётные записи из миграции `V003`: `client@test.com` / `password123` (клиент), `manager@test.com` / `password123` (менеджер).
+  - Тестовые учётные записи (только в профиле `dev`, через `DevSeedRunner`): `client@test.com` / `password123` (клиент), `manager@test.com` / `password123` (менеджер), `tech1@test.com` / `password123` (техник).
 - **Документация и артефакты Модуля 7:**
   - UX-спецификация экранов и RFC 9457: [`docs/module7/ui_spec.md`](docs/module7/ui_spec.md)
   - Интерактивный HTML-прототип и протокол тестирования: [`docs/module7/prototype/index.html`](docs/module7/prototype/index.html), [`docs/module7/prototype/usability_testing_protocol.md`](docs/module7/prototype/usability_testing_protocol.md)
@@ -148,11 +152,11 @@
 ### 9. Контейнеризация и конвейер CI/CD (Модуль 8)
 - **Быстрый запуск в Docker Compose:**
   ```bash
-  cp .env.example .env       # задайте POSTGRES_PASSWORD и JWT_SECRET
+  cp .env.example .env       # задайте POSTGRES_PASSWORD, JWT_SECRET и BOOTSTRAP_MANAGER_* (для prod)
   docker compose up -d --build
   curl -s http://localhost:8080/api/health
   ```
   Подробная пошаговая инструкция: [`docs/module8/deployment_instruction.md`](docs/module8/deployment_instruction.md).
-- **Конфигурационные файлы:** корневой multi-stage [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), [`docker-compose.yml`](docker-compose.yml), [`.env.example`](.env.example).
-- **Конвейер CI/CD (GitHub Actions + GHCR):** [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) (`build` → `static-analysis` / `test` → `docker-build` → `publish` в `ghcr.io/eegang/stanckevich`).
+- **Конфигурационные файлы:** единый корневой multi-stage [`Dockerfile`](Dockerfile) для backend, [`frontend/Dockerfile`](frontend/Dockerfile), [`.dockerignore`](.dockerignore), [`docker-compose.yml`](docker-compose.yml), [`.env.example`](.env.example).
+- **Конвейер CI/CD (GitHub Actions + GHCR):** [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) (`build` → `static-analysis` / `test` / `integration-test` → `docker-build` → `publish` в `ghcr.io/eegang/stanckevich-{backend,frontend}` только на `push` в `main`).
 - **Паспорт инструментария и защита `main`:** [`docs/module8/ci_cd_passport.md`](docs/module8/ci_cd_passport.md).

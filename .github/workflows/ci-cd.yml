@@ -77,11 +77,13 @@ jobs:
       - name: Backend formatting, Checkstyle, and SpotBugs
         run: ./backend/mvnw -f backend/pom.xml -B spotless:check checkstyle:check compile spotbugs:check
 
-      - name: Frontend Prettier, ESLint, OpenAPI lint, and Shell syntax check
+      - name: Frontend Prettier, ESLint, test typecheck, OpenAPI lint, and Shell syntax check
         run: |
           npm ci
+          npm --prefix frontend ci
           npm run format:check
           npm run lint:frontend
+          npm run typecheck:tests
           npm run api:lint
           bash -n scripts/*.sh
 
@@ -149,18 +151,42 @@ jobs:
           cache: maven
           cache-dependency-path: backend/pom.xml
 
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
       - name: Run backend integration tests (Testcontainers)
         env:
           JWT_SECRET: ci-9f8e7d6c5b4a3210fedcba9876543210abcdef123456
         run: ./backend/mvnw -f backend/pom.xml -B test -Dtest='ApiContractIntegrationTest,StankevichApplicationTests'
 
-      - name: Validate Docker Compose configuration
+      - name: Validate Docker Compose configuration and run Bruno API tests
         env:
           POSTGRES_PASSWORD: ci-compose-check-password
           JWT_SECRET: ci-9f8e7d6c5b4a3210fedcba9876543210abcdef123456
+          SPRING_PROFILES_ACTIVE: dev
+          RATE_LIMIT_ENABLED: "false"
         run: |
           cp .env.example .env
+          {
+            echo "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}"
+            echo "JWT_SECRET=${JWT_SECRET}"
+            echo "SPRING_PROFILES_ACTIVE=dev"
+            echo "RATE_LIMIT_ENABLED=false"
+          } >> .env
           docker compose config -q
+          docker compose up -d --build --wait postgres backend
+          curl -fsS http://localhost:8080/api/health
+          npm ci
+          npm run test:api
+
+      - name: Tear down Docker Compose test stack
+        if: always()
+        run: |
+          docker compose down -v --remove-orphans || true
           rm -f .env
 
   docker-build:

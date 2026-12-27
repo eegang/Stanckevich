@@ -19,6 +19,7 @@ public record RequestDto(
         UUID assignedTo,
         String assignedTechnicianName,
         String internalNotes,
+        Long version,
         Instant createdAt,
         Instant updatedAt) {
 
@@ -41,6 +42,7 @@ public record RequestDto(
                 r.getAssignedTo() != null ? r.getAssignedTo().getId() : null,
                 r.getAssignedTo() != null ? r.getAssignedTo().getFullName() : null,
                 visibleInternalNotes,
+                r.getVersion(),
                 r.getCreatedAt(),
                 r.getUpdatedAt());
     }

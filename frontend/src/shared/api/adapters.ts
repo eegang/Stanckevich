@@ -4,6 +4,7 @@ import type {
   AuditLog,
   AuthResponse,
   Comment,
+  CreateUserPayload,
   Notification,
   PaginatedResponse,
   PeriodReport,
@@ -11,6 +12,7 @@ import type {
   RequestDetail,
   StatusStats,
   TechnicianWorkload,
+  UpdateUserPayload,
   User,
 } from "../types";
 
@@ -103,16 +105,25 @@ export class RequestsApiAdapter {
     return this.http.get<TechnicianWorkload[]>("/requests/workload");
   }
 
-  update(id: string, data: Partial<RepairRequest>): Promise<RepairRequest> {
+  update(
+    id: string,
+    data: Partial<RepairRequest> & { comment?: string; version?: number }
+  ): Promise<RepairRequest> {
     return this.http.patch<RepairRequest>(`/requests/${id}`, data);
   }
 
-  updateStatus(id: string, data: { status: string; comment?: string }): Promise<RepairRequest> {
+  updateStatus(
+    id: string,
+    data: { status: string; comment?: string; version?: number }
+  ): Promise<RepairRequest> {
     return this.http.post<RepairRequest>(`/requests/${id}/status`, data);
   }
 
-  assign(id: string, technician_id: string): Promise<RepairRequest> {
-    return this.http.post<RepairRequest>(`/requests/${id}/assign`, { technician_id });
+  assign(id: string, technician_id: string, version?: number): Promise<RepairRequest> {
+    return this.http.post<RepairRequest>(
+      `/requests/${id}/assign`,
+      version !== undefined ? { technician_id, version } : { technician_id }
+    );
   }
 
   getStats(params: Record<string, unknown> = {}): Promise<StatusStats> {
@@ -142,9 +153,7 @@ export class FilesApiAdapter {
     const formData = new FormData();
     formData.append("file", file);
 
-    return this.http.post<Attachment>(`/requests/${requestId}/upload`, formData, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
+    return this.http.post<Attachment>(`/requests/${requestId}/upload`, formData);
   }
 
   getAll(requestId: string): Promise<Attachment[]> {
@@ -173,6 +182,14 @@ export class UsersApiAdapter {
 
   getTechnicians(): Promise<User[]> {
     return this.http.get<User[]>("/users/technicians");
+  }
+
+  create(data: CreateUserPayload): Promise<User> {
+    return this.http.post<User>("/users", data);
+  }
+
+  update(id: string, data: UpdateUserPayload): Promise<User> {
+    return this.http.patch<User>(`/users/${id}`, data);
   }
 }
 

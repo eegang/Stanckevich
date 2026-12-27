@@ -5,8 +5,12 @@ import {
   cn,
   escapeCsvCell,
   extractApiError,
+  formatAuditAction,
   formatDate,
   formatDateTime,
+  formatLocalDateInput,
+  formatLocalDateRangeBoundary,
+  formatStatusLabel,
   getPaginationItems,
   getSafeCallbackUrl,
 } from "./utils";
@@ -44,6 +48,18 @@ describe("utils", () => {
       kind: "client",
       status: 400,
     });
+
+    const conflictErr = {
+      response: { status: 409, data: { detail: "Request was modified by another user" } },
+    };
+    expect(extractApiError(conflictErr, "Fallback")).toContain(
+      "Заявка была изменена другим пользователем"
+    );
+
+    const rateLimitErr = {
+      response: { status: 429, data: { detail: "Too many requests" } },
+    };
+    expect(extractApiError(rateLimitErr, "Fallback")).toContain("Слишком много запросов");
 
     const passthroughErr = { response: { status: 400, data: { detail: "Custom detail" } } };
     expect(extractApiError(passthroughErr, "Fallback")).toBe("Custom detail");
@@ -98,10 +114,24 @@ describe("utils", () => {
     expect(getPaginationItems(19, 20)).toEqual([1, "ellipsis", 17, 18, 19, 20]);
   });
 
-  it("exposes status and role constants", () => {
+  it("exposes status, role, audit, and local date boundary helpers", () => {
     expect(STATUS_CONFIG.new.label).toBe("Новая");
     expect(STATUS_CONFIG.done.label).toBe("Готово");
     expect(ROLE_LABEL.manager).toBe("Менеджер");
     expect(ROLE_ROUTE.technician).toBe("/technician/dashboard");
+
+    expect(formatAuditAction("status_change")).toBe("изменил(а) статус");
+    expect(formatAuditAction("unknown_action")).toBe("unknown_action");
+    expect(formatStatusLabel("in_progress")).toBe("В процессе");
+    expect(formatStatusLabel("custom")).toBe("custom");
+    expect(formatStatusLabel(undefined)).toBe("");
+
+    expect(formatLocalDateInput(new Date(2026, 4, 7))).toBe("2026-05-07");
+    const startIso = formatLocalDateRangeBoundary("2026-05-07", false);
+    const endIso = formatLocalDateRangeBoundary("2026-05-07", true);
+    expect(new Date(startIso).getFullYear()).toBe(2026);
+    expect(new Date(startIso).getHours()).toBe(0);
+    expect(new Date(endIso).getHours()).toBe(23);
+    expect(new Date(endIso).getMilliseconds()).toBe(999);
   });
 });

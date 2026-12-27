@@ -60,9 +60,15 @@ public class NotificationService {
         }
 
         String machineName = request.getMachine().getMachineName();
-        String message = author.getFullName() + " added a comment to request '" + machineName + "'";
+        String message =
+                author.getFullName() + " добавил комментарий к заявке «" + machineName + "»";
         for (User recipient : userRepository.findAllById(recipientIds)) {
-            create(recipient, NotificationType.COMMENT_ADDED, "New comment", message, request);
+            create(
+                    recipient,
+                    NotificationType.COMMENT_ADDED,
+                    "Новый комментарий",
+                    message,
+                    request);
         }
     }
 }

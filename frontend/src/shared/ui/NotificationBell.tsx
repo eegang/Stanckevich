@@ -30,20 +30,23 @@ const TYPE_ICON: Record<string, string> = {
   system: "⚙️",
 };
 
+const UNREAD_POLL_INTERVAL_MS = 60_000;
+
 export function NotificationBell() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const unreadCount = notifications.filter((item) => !item.is_read).length;
 
   const loadNotifications = useCallback(async () => {
     setIsLoading(true);
     try {
       const items = await notificationsApi.getAll();
       setNotifications(items);
+      setUnreadCount(items.filter((item) => !item.is_read).length);
     } catch (error) {
       console.error(error);
     } finally {
@@ -51,9 +54,31 @@ export function NotificationBell() {
     }
   }, []);
 
+  const refreshUnreadCount = useCallback(async () => {
+    if (document.visibilityState !== "visible") return;
+    try {
+      const count = await notificationsApi.getUnreadCount();
+      if (typeof count === "number") {
+        setUnreadCount(count);
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  }, []);
+
   useEffect(() => {
-    loadNotifications();
+    void loadNotifications();
   }, [loadNotifications]);
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      void refreshUnreadCount();
+    }, UNREAD_POLL_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [refreshUnreadCount]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -81,6 +106,7 @@ export function NotificationBell() {
       try {
         const updated = await notificationsApi.markRead(notification.id);
         setNotifications((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        setUnreadCount((prev) => Math.max(0, prev - 1));
       } catch (error) {
         console.error(error);
       }
@@ -98,6 +124,7 @@ export function NotificationBell() {
     try {
       await notificationsApi.markAllRead();
       setNotifications((prev) => prev.map((item) => ({ ...item, is_read: true })));
+      setUnreadCount(0);
     } catch (error) {
       console.error(error);
     }

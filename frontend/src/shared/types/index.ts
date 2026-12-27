@@ -17,8 +17,26 @@ export interface AuthResponse {
   token: string;
 }
 
+export interface CreateUserPayload {
+  email: string;
+  password: string;
+  full_name: string;
+  role: Role;
+  company_name?: string;
+  phone?: string;
+}
+
+export interface UpdateUserPayload {
+  full_name?: string;
+  company_name?: string;
+  phone?: string;
+  role?: Role;
+  is_active?: boolean;
+}
+
 export interface RepairRequest {
   id: string;
+  version?: number;
   client_id: string;
   client_name?: string;
   machine_name: string;

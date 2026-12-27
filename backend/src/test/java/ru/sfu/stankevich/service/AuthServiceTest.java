@@ -123,6 +123,7 @@ class AuthServiceTest {
                         ex ->
                                 assertThat(((ApiException) ex).getStatus())
                                         .isEqualTo(HttpStatus.UNAUTHORIZED));
+        verify(passwordEncoder).matches("pass", AuthService.DUMMY_BCRYPT_HASH);
 
         User user = buildUser(UUID.randomUUID(), "u@test.com", "hash", Role.CLIENT, true);
         when(userRepository.findByEmail("u@test.com")).thenReturn(Optional.of(user));

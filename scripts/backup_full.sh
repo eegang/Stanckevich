@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Еженедельное полное резервное копирование PostgreSQL (pg_dump -Fc -Z 9)
+# Еженедельное полное резервное копирование PostgreSQL (pg_dump -Fc -Z 9) и вложений uploads
 # Правило 3-2-1: локальная копия + синхронизация в облачное S3-хранилище
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,13 +26,16 @@ PGPORT="${PGPORT:-${POSTGRES_PORT:-5432}}"
 PGUSER="${PGUSER:-${POSTGRES_USER:-stankevich}}"
 export PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-stankevich}}"
 DB_NAME="${POSTGRES_DB:-stankevich}"
-BACKUP_CONTAINER="${BACKUP_CONTAINER:-}"
+BACKUP_CONTAINER="${BACKUP_CONTAINER:-stankevich-postgres}"
+UPLOADS_VOLUME="${UPLOADS_VOLUME:-stanckevich_uploads}"
+UPLOAD_DIR="${UPLOAD_DIR:-${REPO_ROOT}/backend/uploads}"
 
 BACKUP_ROOT="${BACKUP_LOCAL_DIR:-./backups}"
 WEEKLY_DIR="${BACKUP_ROOT}/weekly"
 RETENTION_DAYS="${BACKUP_WEEKLY_RETENTION_DAYS:-28}"
 TIMESTAMP="$(date -u +%Y%m%d_%H%M%S)"
 DUMP_FILE="${WEEKLY_DIR}/${DB_NAME}_full_${TIMESTAMP}.dump"
+UPLOADS_ARCHIVE="${WEEKLY_DIR}/uploads_full_${TIMESTAMP}.tar.gz"
 
 use_docker_pg() {
     [[ -n "${BACKUP_CONTAINER}" ]] \
@@ -55,6 +58,38 @@ sha256_file() {
     fi
 }
 
+backup_uploads() {
+    local target_archive="$1"
+    local target_dir abs_target_dir archive_base
+    target_dir="$(dirname "${target_archive}")"
+    abs_target_dir="$(cd "${target_dir}" && pwd)"
+    archive_base="$(basename "${target_archive}")"
+
+    if [[ -n "${UPLOADS_VOLUME}" ]] \
+        && command -v docker >/dev/null 2>&1 \
+        && docker volume inspect "${UPLOADS_VOLUME}" >/dev/null 2>&1; then
+        echo "[INFO] Архивация Docker volume '${UPLOADS_VOLUME}'..."
+        docker run --rm \
+            -v "${UPLOADS_VOLUME}:/data:ro" \
+            -v "${abs_target_dir}:/backup" \
+            alpine:3.21 tar -czf "/backup/${archive_base}" -C /data .
+    elif [[ -d "${UPLOAD_DIR}" ]]; then
+        echo "[INFO] Архивация локального каталога вложений '${UPLOAD_DIR}'..."
+        tar -czf "${target_archive}" -C "${UPLOAD_DIR}" .
+    else
+        echo "[WARN] Volume '${UPLOADS_VOLUME}' и каталог '${UPLOAD_DIR}' не найдены — архивация вложений пропущена."
+        return 1
+    fi
+
+    tar -tzf "${target_archive}" >/dev/null
+    sha256_file "${target_archive}" > "${target_archive}.sha256"
+    local uploads_size uploads_sha
+    uploads_size="$(du -h "${target_archive}" | awk '{print $1}')"
+    uploads_sha="$(awk '{print $1}' "${target_archive}.sha256")"
+    echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] Архив вложений создан: ${target_archive} (${uploads_size}), SHA-256: ${uploads_sha}"
+    return 0
+}
+
 mkdir -p "${WEEKLY_DIR}"
 
 echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] Старт полного резервного копирования БД '${DB_NAME}'..."
@@ -75,8 +110,13 @@ fi
 
 sha256_file "${DUMP_FILE}" > "${DUMP_FILE}.sha256"
 
+UPLOADS_BACKED_UP=false
+if backup_uploads "${UPLOADS_ARCHIVE}"; then
+    UPLOADS_BACKED_UP=true
+fi
+
 # Ротация локальных копий старше RETENTION_DAYS
-find "${WEEKLY_DIR}" -type f \( -name "*.dump" -o -name "*.sha256" \) -mtime +"${RETENTION_DAYS}" -delete || true
+find "${WEEKLY_DIR}" -type f \( -name "*.dump" -o -name "*.tar.gz" -o -name "*.sha256" \) -mtime +"${RETENTION_DAYS}" -delete || true
 
 SIZE_HUMAN="$(du -h "${DUMP_FILE}" | awk '{print $1}')"
 SHA_VALUE="$(awk '{print $1}' "${DUMP_FILE}.sha256")"
@@ -90,6 +130,10 @@ if [[ -n "${S3_BUCKET:-}" ]]; then
         [[ -n "${S3_ENDPOINT:-}" ]] && AWS_ARGS+=(--endpoint-url "${S3_ENDPOINT}")
         aws "${AWS_ARGS[@]}" s3 cp "${DUMP_FILE}" "${S3_TARGET}"
         aws "${AWS_ARGS[@]}" s3 cp "${DUMP_FILE}.sha256" "${S3_TARGET}"
+        if [[ "${UPLOADS_BACKED_UP}" == "true" ]]; then
+            aws "${AWS_ARGS[@]}" s3 cp "${UPLOADS_ARCHIVE}" "${S3_TARGET}"
+            aws "${AWS_ARGS[@]}" s3 cp "${UPLOADS_ARCHIVE}.sha256" "${S3_TARGET}"
+        fi
         echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] Облачная копия загружена в ${S3_TARGET}"
     else
         echo "[WARN] S3_BUCKET задан, но утилита aws CLI не найдена — облачная выгрузка пропущена."

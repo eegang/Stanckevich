@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "docker compose up -d",
     "dev:frontend": "npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173",
-    "dev:backend": "./backend/mvnw -f backend/pom.xml spring-boot:run",
+    "dev:backend": "SPRING_PROFILES_ACTIVE=dev ./backend/mvnw -f backend/pom.xml spring-boot:run",
     "dev:stop": "docker compose down",
     "test:backend": "./backend/mvnw -f backend/pom.xml verify",
     "test:backend:unit": "./backend/mvnw -f backend/pom.xml test -Dtest='*Test,!*IntegrationTest,!*ApplicationTests'",
@@ -20,6 +20,7 @@
     "format:check": "prettier --check \"frontend/src/**/*.{ts,tsx,css}\"",
     "format:write": "prettier --write \"frontend/src/**/*.{ts,tsx,css}\"",
     "test:frontend": "vitest run --config vitest.config.ts",
+    "typecheck:tests": "tsc -p tsconfig.test.json",
     "coverage:frontend": "vitest run --config vitest.config.ts --coverage",
     "quality:all": "npm run format:check && npm run lint:frontend && npm run lint:backend && npm run analyze:backend && npm run coverage:frontend && npm run coverage:backend",
     "db:up": "docker compose up -d postgres",
