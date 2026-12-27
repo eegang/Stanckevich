@@ -94,7 +94,7 @@ public class AttachmentService {
     public AttachmentDto upload(UUID requestId, MultipartFile file, UserPrincipal currentUser) {
         RepairRequest request =
                 requestRepository
-                        .findWithRelationsById(requestId)
+                        .findByIdForUpdate(requestId)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
         accessPolicy.checkCanView(currentUser, request);
@@ -391,8 +391,9 @@ public class AttachmentService {
         };
     }
 
-    static String sanitizeFileName(String originalFilename, String fallbackExtension) {
-        String fallback = "attachment" + (fallbackExtension != null ? fallbackExtension : "");
+    static String sanitizeFileName(String originalFilename, String requiredExtension) {
+        String ext = requiredExtension != null ? requiredExtension.toLowerCase(Locale.ROOT) : "";
+        String fallback = "attachment" + ext;
         if (originalFilename == null || originalFilename.isBlank()) {
             return fallback;
         }
@@ -413,19 +414,31 @@ public class AttachmentService {
         if (result.isEmpty() || ".".equals(result) || "..".equals(result)) {
             return fallback;
         }
-        if (result.length() <= MAX_FILENAME_LENGTH) {
-            return result;
+
+        // S8: Strip attacker-supplied extension(s) and normalize remaining dots in the stem so
+        // polyglot/double extensions like `.html`, `.svg`, `.pdf.html`, `.html.pdf` can never
+        // survive. The final extension is ALWAYS forced strictly from EXTENSION_BY_MIME.
+        String stem = result;
+        int lastDot = stem.lastIndexOf('.');
+        if (lastDot > 0) {
+            stem = stem.substring(0, lastDot);
+        }
+        stem = stem.replace('.', '_').trim();
+        while (stem.startsWith("_")) {
+            stem = stem.substring(1);
+        }
+        while (stem.endsWith("_")) {
+            stem = stem.substring(0, stem.length() - 1);
+        }
+        if (stem.isEmpty()) {
+            return fallback;
         }
 
-        int dot = result.lastIndexOf('.');
-        if (dot > 0 && result.length() - dot <= 16) {
-            String ext = result.substring(dot);
-            int maxBaseLen = MAX_FILENAME_LENGTH - ext.length();
-            if (maxBaseLen > 0) {
-                return result.substring(0, maxBaseLen) + ext;
-            }
+        int maxStemLength = Math.max(1, MAX_FILENAME_LENGTH - ext.length());
+        if (stem.length() > maxStemLength) {
+            stem = stem.substring(0, maxStemLength);
         }
-        return result.substring(0, MAX_FILENAME_LENGTH);
+        return stem + ext;
     }
 
     private Optional<Path> resolveStoredPath(String storedUrl) {

@@ -14,9 +14,9 @@ info:
 
 servers:
   - url: /api
-    description: Базовый путь REST API (через Nginx proxy или Spring Boot)
-  - url: http://127.0.0.1:8080/api
-    description: Локальный сервер Spring Boot
+    description: Базовый путь REST API (через Nginx proxy)
+  - url: http://127.0.0.1:5173/api
+    description: Локальный стек Docker Compose (через Nginx; порт backend 8080 закрыт снаружи)
   - url: http://127.0.0.1:4010
     description: Локальный mock-сервер Prism (контрактная заглушка)
 
@@ -24,7 +24,7 @@ tags:
   - name: Health
     description: Проверка состояния сервиса и подключения к БД
   - name: Auth
-    description: Регистрация, вход и получение профиля по JWT
+    description: Регистрация, вход, выход и профиль по HttpOnly cookie-сессии + CSRF
   - name: Requests
     description: Жизненный цикл заявок на ремонт и ТО станков
   - name: Comments
@@ -78,7 +78,12 @@ paths:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
         '200':
-          description: Пользователь зарегистрирован, выдан JWT
+          description: Пользователь зарегистрирован, установлены cookies `stankevich_session` (HttpOnly) и `XSRF-TOKEN`
+          headers:
+            Set-Cookie:
+              description: Cookies `stankevich_session` (HttpOnly; SameSite=Strict) и `XSRF-TOKEN`
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -97,7 +102,8 @@ paths:
   /auth/login:
     post:
       tags: [Auth]
-      summary: Аутентификация по email и паролю
+      summary: Аутентификация по email и паролю (cookie-only)
+      description: При успехе устанавливает `stankevich_session` (`HttpOnly; SameSite=Strict`) и `XSRF-TOKEN`; при неверных данных или отключённой учётной записи возвращает единый `401 Invalid credentials`.
       operationId: loginUser
       security: []
       requestBody:
@@ -108,7 +114,12 @@ paths:
               $ref: '#/components/schemas/LoginRequest'
       responses:
         '200':
-          description: Успешный вход, выдан JWT-токен
+          description: Успешный вход, установлены session и CSRF cookies (поле `token` в JSON отсутствует)
+          headers:
+            Set-Cookie:
+              description: Cookies `stankevich_session` (HttpOnly; SameSite=Strict) и `XSRF-TOKEN`
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -117,8 +128,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '405':
           $ref: '#/components/responses/MethodNotAllowed'
         '415':
@@ -130,13 +139,32 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход из системы с мгновенным отзывом сессии (`token_version`)
+      description: Увеличивает `users.token_version` (инвалидируя все прежние cookies пользователя) и очищает `stankevich_session` и `XSRF-TOKEN`.
+      operationId: logoutUser
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        '204':
+          description: Сессия отозвана, cookies очищены
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /auth/me:
     get:
       tags: [Auth]
-      summary: Получение профиля текущего пользователя
+      summary: Получение профиля текущего пользователя (и выпуск `XSRF-TOKEN` при отсутствии)
       operationId: getCurrentUser
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
           description: Данные текущего пользователя
@@ -155,14 +183,15 @@ paths:
       summary: Получение списка заявок с фильтрацией и пагинацией
       operationId: listRequests
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       parameters:
         - name: page
           in: query
-          description: Номер страницы (от 1)
+          description: Номер страницы (1..1000)
           schema:
             type: integer
             minimum: 1
+            maximum: 1000
             default: 1
         - name: limit
           in: query
@@ -179,9 +208,10 @@ paths:
             $ref: '#/components/schemas/RequestStatus'
         - name: search
           in: query
-          description: Поиск по названию, типу оборудования, серийному номеру или описанию
+          description: Поиск по названию, типу оборудования, серийному номеру или описанию (до 200 символов)
           schema:
             type: string
+            maxLength: 200
         - name: sort
           in: query
           description: Поле сортировки (`created_at`, `updated_at`, `status`, `machine_name`)
@@ -232,7 +262,8 @@ paths:
       summary: Создание новой заявки на ремонт (только для роли client)
       operationId: createRequest
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       parameters:
         - name: Idempotency-Key
           in: header
@@ -265,6 +296,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -274,7 +307,7 @@ paths:
       summary: Загрузка активных техников по всем заявкам (только для менеджера)
       operationId: getTechnicianWorkload
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
           description: Сводка загрузки по каждому активному технику, отсортированная по ФИО
@@ -297,7 +330,7 @@ paths:
       summary: Получение сводной статистики по статусам заявок
       operationId: getRequestStats
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       parameters:
         - name: filter_id
           in: query
@@ -328,10 +361,11 @@ paths:
   /requests/report:
     get:
       tags: [Requests]
-      summary: Отчёт по заявкам за выбранный период
+      summary: Отчёт по заявкам за выбранный период (только для менеджера)
+      description: Доступно только роли `manager` (`403` для остальных). Максимальный интервал — 366 дней (`400`), выборка заявок ограничена `LIMIT 1000`.
       operationId: getRequestReport
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       parameters:
         - name: from
           in: query
@@ -358,6 +392,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -373,10 +409,10 @@ paths:
     get:
       tags: [Requests]
       summary: Получение детальной карточки заявки
-      description: Для роли `client` поле `internal_notes` маскируется (`null`), а `audit_logs` возвращается пустым массивом `[]`.
+      description: Для роли `client` поле `internal_notes` маскируется (`null`), а `audit_logs` возвращается пустым массивом `[]`. При обращении `client`/`technician` к чужому UUID возвращается `404 Not Found`.
       operationId: getRequestById
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
           description: Детальная карточка заявки
@@ -396,10 +432,11 @@ paths:
           $ref: '#/components/responses/InternalServerError'
     put:
       tags: [Requests]
-      summary: Полная идемпотентная замена редактируемых полей заявки
+      summary: Полная замена редактируемых полей заявки (запрещено для `done`, требуется `version`)
       operationId: replaceRequest
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
         required: true
         content:
@@ -429,10 +466,11 @@ paths:
           $ref: '#/components/responses/InternalServerError'
     patch:
       tags: [Requests]
-      summary: Частичное обновление заявки
+      summary: Частичное обновление заявки (запрещено для `done`, требуется `version`)
       operationId: patchRequest
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
         required: true
         content:
@@ -465,7 +503,8 @@ paths:
       summary: Удаление заявки (только для менеджера)
       operationId: deleteRequest
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       responses:
         '204':
           description: Заявка удалена
@@ -491,10 +530,11 @@ paths:
           format: uuid
     post:
       tags: [Requests]
-      summary: Назначение техника на заявку
+      summary: Назначение техника на заявку (требуется `version`)
       operationId: assignTechnician
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
         required: true
         content:
@@ -534,10 +574,11 @@ paths:
           format: uuid
     post:
       tags: [Requests]
-      summary: Перевод статуса заявки по машине состояний
+      summary: Перевод статуса заявки по машине состояний (требуется `version`)
       operationId: updateRequestStatus
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
         required: true
         content:
@@ -580,7 +621,7 @@ paths:
       summary: Получение списка комментариев по заявке
       operationId: listComments
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
           description: Список комментариев
@@ -603,7 +644,8 @@ paths:
       summary: Добавление комментария к заявке (недоступно для завершённых заявок `done`)
       operationId: createComment
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
         required: true
         content:
@@ -642,10 +684,13 @@ paths:
     post:
       tags: [Attachments]
       summary: Загрузка фотографии или документа к заявке
-      description: Проверяются MIME-тип и magic bytes (PNG, JPEG, WEBP, PDF). Максимальный размер файла — 10 МБ, не более 10 вложений на заявку; загрузка к завершённой заявке (`done`) запрещена.
+      description: >-
+        Проверяются MIME-тип и magic bytes (PNG, JPEG, WEBP, PDF), расширение имени файла нормализуется строго по MIME,
+        строка заявки блокируется `PESSIMISTIC_WRITE` для защиты лимита 10 вложений. Максимальный размер — 10 МБ; загрузка к `done` запрещена.
       operationId: uploadAttachment
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
         required: true
         content:
@@ -676,6 +721,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -693,7 +740,7 @@ paths:
       summary: Получение списка вложений по заявке
       operationId: listAttachments
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
           description: Список вложений
@@ -732,13 +779,13 @@ paths:
       tags: [Attachments]
       summary: Авторизованное скачивание файла вложения
       description: >-
-        Требует Bearer JWT и проверки прав доступа `AccessPolicy`.
+        Требует HttpOnly cookie-сессию `stankevich_session` и проверки прав доступа `AccessPolicy`.
         Возвращает заголовки безопасности `X-Content-Type-Options: nosniff`,
         `Cache-Control: private, no-store`, `Content-Security-Policy: default-src 'none'; sandbox`
         и `Content-Disposition` (`attachment` для PDF, `inline` для изображений).
       operationId: downloadAttachment
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
           description: Бинарное содержимое вложения
@@ -799,7 +846,7 @@ paths:
       summary: Получение журнала аудита операций по заявке (только для менеджера и техника; клиенту 403)
       operationId: listAuditLogs
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
           description: Журнал аудита
@@ -824,7 +871,7 @@ paths:
       summary: Список уведомлений текущего пользователя
       operationId: listNotifications
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       parameters:
         - name: limit
           in: query
@@ -854,7 +901,7 @@ paths:
       summary: Количество непрочитанных уведомлений
       operationId: getUnreadNotificationCount
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
           description: Число непрочитанных уведомлений
@@ -883,7 +930,8 @@ paths:
       summary: Отметка уведомления прочитанным
       operationId: markNotificationRead
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       responses:
         '200':
           description: Уведомление отмечено прочитанным
@@ -904,7 +952,8 @@ paths:
       summary: Отметка всех уведомлений пользователя прочитанными
       operationId: markAllNotificationsRead
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       responses:
         '200':
           description: Все уведомления отмечены прочитанными
@@ -923,7 +972,7 @@ paths:
       summary: Список пользователей (менеджер видит всех, техник — себя, клиенту 403)
       operationId: listUsers
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
           description: Список пользователей
@@ -941,10 +990,11 @@ paths:
           $ref: '#/components/responses/InternalServerError'
     post:
       tags: [Users]
-      summary: Создание пользователя с любой ролью (только для менеджера)
+      summary: Создание пользователя с любой ролью (только для менеджера; пишется в `user_audit_logs`)
       operationId: createUser
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
         required: true
         content:
@@ -983,10 +1033,13 @@ paths:
     patch:
       tags: [Users]
       summary: Частичное обновление пользователя — роль, статус активности и профиль (только для менеджера)
-      description: Менеджер не может деактивировать самого себя или понизить собственную роль (`400 Bad Request`).
+      description: >-
+        Пишется в `user_audit_logs`. Менеджер не может деактивировать самого себя, понизить собственную роль
+        или удалить последнего активного менеджера (`400 Bad Request`). При смене роли или блокировке увеличивается `token_version`.
       operationId: updateUser
       security:
-        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
         required: true
         content:
@@ -1016,19 +1069,19 @@ paths:
   /users/technicians:
     get:
       tags: [Users]
-      summary: Список активных техников (доступно менеджеру и технику; клиенту 403)
+      summary: Список активных техников — минимальный справочник (только для менеджера)
       operationId: listTechnicians
       security:
-        - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
-          description: Список техников
+          description: Минимальный список активных техников (`id`, `full_name`)
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/UserDto'
+                  $ref: '#/components/schemas/TechnicianOptionDto'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1038,10 +1091,16 @@ paths:
 
 components:
   securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: stankevich_session
+      description: HttpOnly; SameSite=Strict cookie с JWT-сессией (заголовок Authorization не поддерживается)
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+      description: Double-submit CSRF-токен, совпадающий со значением cookie `XSRF-TOKEN` (обязателен для POST/PUT/PATCH/DELETE)
 
   responses:
     BadRequest:
@@ -1233,6 +1292,17 @@ components:
           type: string
           format: date-time
 
+    TechnicianOptionDto:
+      type: object
+      description: Минимальный справочник активного техника (без email/телефона/дат)
+      required: [id, full_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+
     RegisterRequest:
       type: object
       required: [email, password, full_name]
@@ -1245,6 +1315,7 @@ components:
           type: string
           minLength: 6
           maxLength: 72
+          description: Пароль (не более 72 байт в кодировке UTF-8 для BCrypt)
         full_name:
           type: string
           maxLength: 150
@@ -1262,19 +1333,21 @@ components:
         email:
           type: string
           format: email
+          maxLength: 255
           example: manager@test.com
         password:
           type: string
+          maxLength: 72
+          description: Пароль (не более 72 байт в кодировке UTF-8)
           example: password123
 
     AuthResponse:
       type: object
-      required: [user, token]
+      description: Ответ аутентификации (JWT-сессия передаётся строго через HttpOnly cookie `stankevich_session`, а не в JSON)
+      required: [user]
       properties:
         user:
           $ref: '#/components/schemas/UserDto'
-        token:
-          type: string
 
     CreateUserPayload:
       type: object
@@ -1288,6 +1361,7 @@ components:
           type: string
           minLength: 6
           maxLength: 72
+          description: Пароль (не более 72 байт в кодировке UTF-8 для BCrypt)
         full_name:
           type: string
           maxLength: 150
@@ -1344,7 +1418,7 @@ components:
 
     ReplaceRequestPayload:
       type: object
-      required: [contact_person, description]
+      required: [contact_person, description, version]
       properties:
         contact_person:
           type: string
@@ -1362,11 +1436,11 @@ components:
         version:
           type: integer
           format: int64
-          nullable: true
-          description: Ожидаемая версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
+          description: Обязательная версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
 
     UpdateRequestPayload:
       type: object
+      required: [version]
       properties:
         status:
           $ref: '#/components/schemas/RequestStatus'
@@ -1383,12 +1457,11 @@ components:
         version:
           type: integer
           format: int64
-          nullable: true
-          description: Ожидаемая версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
+          description: Обязательная версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
 
     AssignTechnicianPayload:
       type: object
-      required: [technician_id]
+      required: [technician_id, version]
       properties:
         technician_id:
           type: string
@@ -1396,12 +1469,11 @@ components:
         version:
           type: integer
           format: int64
-          nullable: true
-          description: Ожидаемая версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
+          description: Обязательная версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
 
     UpdateStatusPayload:
       type: object
-      required: [status]
+      required: [status, version]
       properties:
         status:
           $ref: '#/components/schemas/RequestStatus'
@@ -1411,8 +1483,7 @@ components:
         version:
           type: integer
           format: int64
-          nullable: true
-          description: Ожидаемая версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
+          description: Обязательная версия заявки для оптимистичной блокировки (`409 Conflict` при несовпадении)
 
     RequestDto:
       type: object

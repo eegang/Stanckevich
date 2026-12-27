@@ -1,40 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AxiosError, InternalAxiosRequestConfig } from "axios";
-
-vi.hoisted(() => {
-  const storageMap = new Map<string, string>();
-  const mockStorage = {
-    getItem: (key: string) => storageMap.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      storageMap.set(key, value);
-    },
-    removeItem: (key: string) => {
-      storageMap.delete(key);
-    },
-    clear: () => {
-      storageMap.clear();
-    },
-    key: (index: number) => Array.from(storageMap.keys())[index] ?? null,
-    get length() {
-      return storageMap.size;
-    },
-  };
-  Object.defineProperty(globalThis, "localStorage", {
-    value: mockStorage,
-    configurable: true,
-    writable: true,
-  });
-});
-
-import api, { handleApiResponseError, isAuthEndpoint } from "./client";
+import type { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from "axios";
+import api, {
+  attachCsrfHeader,
+  getCookieValue,
+  handleApiResponseError,
+  isAuthEndpoint,
+  isMutatingMethod,
+  isSessionCheckEndpoint,
+} from "./client";
 import { useAuth } from "../../features/auth/model/auth";
 import type { User } from "../types";
 
-const demoUser: User = {
-  id: "11111111-1111-1111-1111-111111111111",
-  email: "client@test.com",
-  full_name: "Петров Алексей",
-  role: "client",
+const managerUser: User = {
+  id: "22222222-2222-2222-2222-222222222222",
+  email: "manager@test.com",
+  full_name: "Менеджер Иван",
+  role: "manager",
   is_active: true,
   created_at: "2026-12-01T00:00:00Z",
 };
@@ -59,20 +40,22 @@ function makeAxiosError(status: number, url?: string): AxiosError {
   };
 }
 
-describe("API client 401 handling and interceptors", () => {
+describe("API client cookie-only auth, CSRF, and 401/403 handling", () => {
   const originalLocation = window.location;
 
   beforeEach(() => {
-    useAuth.getState().login(demoUser, "valid-jwt");
+    useAuth.getState().login(managerUser);
+    document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
     Object.defineProperty(window, "location", {
       configurable: true,
       writable: true,
-      value: { pathname: "/client/dashboard", href: "http://localhost/client/dashboard" },
+      value: { pathname: "/manager/dashboard", href: "http://localhost/manager/dashboard" },
     });
   });
 
   afterEach(() => {
-    useAuth.getState().logout();
+    vi.restoreAllMocks();
+    useAuth.setState({ user: null, isAuthenticated: false, authReady: false });
     Object.defineProperty(window, "location", {
       configurable: true,
       writable: true,
@@ -80,53 +63,36 @@ describe("API client 401 handling and interceptors", () => {
     });
   });
 
-  it("detects auth endpoints accurately", () => {
+  it("uses relative /api baseURL with credentials enabled", () => {
+    expect(api.defaults.baseURL).toBe("/api");
+    expect(api.defaults.withCredentials).toBe(true);
+  });
+
+  it("detects auth, session-check endpoints, mutating methods, and parses cookies", () => {
     expect(isAuthEndpoint("/auth/login")).toBe(true);
     expect(isAuthEndpoint("/auth/register")).toBe(true);
-    expect(isAuthEndpoint("http://localhost:8080/api/auth/login?next=/")).toBe(true);
+    expect(isAuthEndpoint("/api/auth/login?next=/")).toBe(true);
     expect(isAuthEndpoint("/auth/me")).toBe(false);
-    expect(isAuthEndpoint("/requests")).toBe(false);
     expect(isAuthEndpoint(undefined)).toBe(false);
+
+    expect(isSessionCheckEndpoint("/auth/me")).toBe(true);
+    expect(isSessionCheckEndpoint("/auth/logout")).toBe(true);
+    expect(isSessionCheckEndpoint("/requests")).toBe(false);
+    expect(isSessionCheckEndpoint(undefined)).toBe(false);
+
+    expect(isMutatingMethod("post")).toBe(true);
+    expect(isMutatingMethod("PATCH")).toBe(true);
+    expect(isMutatingMethod("PUT")).toBe(true);
+    expect(isMutatingMethod("DELETE")).toBe(true);
+    expect(isMutatingMethod("GET")).toBe(false);
+    expect(isMutatingMethod(undefined)).toBe(false);
+
+    expect(getCookieValue("XSRF-TOKEN", "foo=1; XSRF-TOKEN=abc%20123; bar=2")).toBe("abc 123");
+    expect(getCookieValue("XSRF-TOKEN", "foo=1")).toBeNull();
+    expect(getCookieValue("XSRF-TOKEN", "")).toBeNull();
   });
 
-  it("does NOT logout or redirect on 401 from /auth/login or /auth/register", async () => {
-    const loginErr = makeAxiosError(401, "/auth/login");
-    await expect(handleApiResponseError(loginErr)).rejects.toBe(loginErr);
-    expect(useAuth.getState().isAuthenticated).toBe(true);
-    expect(window.location.href).toBe("http://localhost/client/dashboard");
-
-    const registerErr = makeAxiosError(401, "/auth/register");
-    await expect(handleApiResponseError(registerErr)).rejects.toBe(registerErr);
-    expect(useAuth.getState().isAuthenticated).toBe(true);
-    expect(window.location.href).toBe("http://localhost/client/dashboard");
-  });
-
-  it("logs out and redirects to /login on 401 from protected endpoints", async () => {
-    const err = makeAxiosError(401, "/requests");
-    await expect(handleApiResponseError(err)).rejects.toBe(err);
-    expect(useAuth.getState().isAuthenticated).toBe(false);
-    expect(useAuth.getState().token).toBeNull();
-    expect(window.location.href).toBe("/login");
-  });
-
-  it("logs out without reloading when already on /login", async () => {
-    window.location.pathname = "/login";
-    window.location.href = "http://localhost/login";
-
-    const err = makeAxiosError(401, "/auth/me");
-    await expect(handleApiResponseError(err)).rejects.toBe(err);
-    expect(useAuth.getState().isAuthenticated).toBe(false);
-    expect(window.location.href).toBe("http://localhost/login");
-  });
-
-  it("does not logout on non-401 errors", async () => {
-    const serverErr = makeAxiosError(500, "/requests");
-    await expect(handleApiResponseError(serverErr)).rejects.toBe(serverErr);
-    expect(useAuth.getState().isAuthenticated).toBe(true);
-    expect(window.location.href).toBe("http://localhost/client/dashboard");
-  });
-
-  it("attaches Authorization header when token exists", () => {
+  it("attaches X-XSRF-TOKEN header on mutating methods without Authorization Bearer", () => {
     const handlers = (
       api.interceptors.request as unknown as {
         handlers: Array<{
@@ -136,15 +102,94 @@ describe("API client 401 handling and interceptors", () => {
     ).handlers;
     const requestInterceptor = handlers[0].fulfilled;
 
-    const authedConfig = requestInterceptor({
+    document.cookie = "XSRF-TOKEN=csrf-secret-token; path=/";
+    const postConfig = requestInterceptor({
+      method: "post",
       headers: {},
     } as InternalAxiosRequestConfig);
-    expect(authedConfig.headers.Authorization).toBe("Bearer valid-jwt");
+    expect(postConfig.headers["X-XSRF-TOKEN"]).toBe("csrf-secret-token");
+    expect(postConfig.headers.Authorization).toBeUndefined();
 
-    useAuth.getState().logout();
-    const unauthedConfig = requestInterceptor({
+    const setSpy = vi.fn();
+    attachCsrfHeader(
+      {
+        method: "PATCH",
+        headers: { set: setSpy } as unknown as InternalAxiosRequestConfig["headers"],
+      } as InternalAxiosRequestConfig,
+      "XSRF-TOKEN=token-via-set"
+    );
+    expect(setSpy).toHaveBeenCalledWith("X-XSRF-TOKEN", "token-via-set");
+
+    const getConfig = requestInterceptor({
+      method: "get",
       headers: {},
     } as InternalAxiosRequestConfig);
-    expect(unauthedConfig.headers.Authorization).toBeUndefined();
+    expect(getConfig.headers["X-XSRF-TOKEN"]).toBeUndefined();
+    expect(getConfig.headers.Authorization).toBeUndefined();
+  });
+
+  it("does NOT logout or redirect on 401 from /auth/login or /auth/register", async () => {
+    const loginErr = makeAxiosError(401, "/auth/login");
+    await expect(handleApiResponseError(loginErr)).rejects.toBe(loginErr);
+    expect(useAuth.getState().isAuthenticated).toBe(true);
+    expect(window.location.href).toBe("http://localhost/manager/dashboard");
+
+    const registerErr = makeAxiosError(401, "/auth/register");
+    await expect(handleApiResponseError(registerErr)).rejects.toBe(registerErr);
+    expect(useAuth.getState().isAuthenticated).toBe(true);
+  });
+
+  it("clears auth without reloading on 401 from /auth/me or when already on /login", async () => {
+    const meErr = makeAxiosError(401, "/auth/me");
+    await expect(handleApiResponseError(meErr)).rejects.toBe(meErr);
+    expect(useAuth.getState().isAuthenticated).toBe(false);
+    expect(window.location.href).toBe("http://localhost/manager/dashboard");
+
+    useAuth.getState().login(managerUser);
+    window.location.pathname = "/login";
+    window.location.href = "http://localhost/login";
+    const reqErr = makeAxiosError(401, "/requests");
+    await expect(handleApiResponseError(reqErr)).rejects.toBe(reqErr);
+    expect(useAuth.getState().isAuthenticated).toBe(false);
+    expect(window.location.href).toBe("http://localhost/login");
+  });
+
+  it("logs out and redirects to /login on 401 from protected endpoints", async () => {
+    const err = makeAxiosError(401, "/requests");
+    await expect(handleApiResponseError(err)).rejects.toBe(err);
+    expect(useAuth.getState().isAuthenticated).toBe(false);
+    expect(window.location.href).toBe("/login");
+  });
+
+  it("triggers non-looping /auth/me recheck on 403 and updates demoted role", async () => {
+    const demotedUser: User = { ...managerUser, role: "client" };
+    const getSpy = vi.spyOn(api, "get").mockResolvedValueOnce({
+      data: demotedUser,
+    } as AxiosResponse<User>);
+
+    const forbiddenErr = makeAxiosError(403, "/users");
+    await expect(handleApiResponseError(forbiddenErr)).rejects.toBe(forbiddenErr);
+    await vi.waitFor(() => {
+      expect(useAuth.getState().user?.role).toBe("client");
+    });
+    expect(getSpy).toHaveBeenCalledTimes(1);
+    expect(getSpy).toHaveBeenCalledWith("/auth/me");
+  });
+
+  it("logs out when 403 role recheck returns 401", async () => {
+    vi.spyOn(api, "get").mockRejectedValueOnce(makeAxiosError(401, "/auth/me"));
+
+    const forbiddenErr = makeAxiosError(403, "/users");
+    await expect(handleApiResponseError(forbiddenErr)).rejects.toBe(forbiddenErr);
+    await vi.waitFor(() => {
+      expect(useAuth.getState().isAuthenticated).toBe(false);
+    });
+  });
+
+  it("does not logout on 500 server errors", async () => {
+    const serverErr = makeAxiosError(500, "/requests");
+    await expect(handleApiResponseError(serverErr)).rejects.toBe(serverErr);
+    expect(useAuth.getState().isAuthenticated).toBe(true);
+    expect(window.location.href).toBe("http://localhost/manager/dashboard");
   });
 });

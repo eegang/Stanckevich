@@ -2,7 +2,7 @@
 <FindBugsFilter>
     <!-- JPA entities hold references to associated managed entities by design -->
     <Match>
-        <Class name="~ru\.sfu\.stankevich\.domain\.(Attachment|AuditLog|Comment|Machine|Notification|RepairRequest)"/>
+        <Class name="~ru\.sfu\.stankevich\.domain\.(Attachment|AuditLog|Comment|Machine|Notification|RepairRequest|UserAuditLog)"/>
         <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
     </Match>
 
@@ -14,7 +14,7 @@
 
     <!-- Spring constructor-injected singleton beans (ObjectMapper, JdbcTemplate, services, properties) -->
     <Match>
-        <Class name="~ru\.sfu\.stankevich\.(config\.SecurityConfig|service\.(AuditService|RequestService|WebhookService)|web\.(AttachmentController|HealthController|RequestController))"/>
+        <Class name="~ru\.sfu\.stankevich\.(config\.SecurityConfig|service\.(AuditService|RequestService|WebhookService)|web\.(AttachmentController|AuthController|HealthController|RequestController|UserController))"/>
         <Method name="&lt;init&gt;"/>
         <Bug pattern="EI_EXPOSE_REP2"/>
     </Match>

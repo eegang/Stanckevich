@@ -1,5 +1,6 @@
 package ru.sfu.stankevich.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -56,6 +57,9 @@ import ru.sfu.stankevich.web.dto.UpdateStatusPayload;
 
 @Service
 public class RequestService {
+
+    private static final int MAX_REPORT_DAYS = 366;
+    private static final int MAX_REPORT_ITEMS = 1000;
 
     private static final Map<String, String> SORT_WHITELIST =
             Map.of(
@@ -285,16 +289,27 @@ public class RequestService {
 
     @Transactional(readOnly = true)
     public PeriodReportDto getReport(Instant from, Instant to, UserPrincipal currentUser) {
+        if (currentUser == null || currentUser.role() != Role.MANAGER) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only managers can generate reports");
+        }
         Instant effectiveTo = to != null ? to : Instant.now();
         Instant effectiveFrom = from != null ? from : effectiveTo.minus(30, ChronoUnit.DAYS);
         if (effectiveFrom.isAfter(effectiveTo)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid date range");
         }
+        if (Duration.between(effectiveFrom, effectiveTo).compareTo(Duration.ofDays(MAX_REPORT_DAYS))
+                > 0) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "Report date range cannot exceed 366 days");
+        }
 
-        UUID clientId = currentUser.role() == Role.CLIENT ? currentUser.id() : null;
-        UUID assignedTo = currentUser.role() == Role.TECHNICIAN ? currentUser.id() : null;
         List<RepairRequest> items =
-                requestRepository.findAllByPeriod(effectiveFrom, effectiveTo, clientId, assignedTo);
+                requestRepository.findAllByPeriod(
+                        effectiveFrom,
+                        effectiveTo,
+                        null,
+                        null,
+                        PageRequest.of(0, MAX_REPORT_ITEMS));
 
         Map<RequestStatus, Long> statusCounts = new EnumMap<>(RequestStatus.class);
         Map<UUID, long[]> techStats = new LinkedHashMap<>();
@@ -451,6 +466,9 @@ public class RequestService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Clients cannot update requests");
         }
         assertVersionMatches(request, payload.version());
+        if (request.getStatus() == RequestStatus.DONE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot modify a completed request");
+        }
 
         User actor = userRepository.getReferenceById(currentUser.id());
         Map<String, Object> oldValues = new LinkedHashMap<>();
@@ -510,7 +528,7 @@ public class RequestService {
             request.setInternalNotes(payload.internalNotes());
         }
 
-        RepairRequest saved = requestRepository.save(request);
+        RepairRequest saved = requestRepository.saveAndFlush(request);
         if (!newValues.isEmpty()) {
             auditService.log(
                     saved,
@@ -572,7 +590,7 @@ public class RequestService {
 
         request.setAssignedTo(technician);
 
-        RepairRequest saved = requestRepository.save(request);
+        RepairRequest saved = requestRepository.saveAndFlush(request);
         User actor = userRepository.getReferenceById(currentUser.id());
 
         Map<String, Object> oldValue = new LinkedHashMap<>();
@@ -623,7 +641,7 @@ public class RequestService {
         statusTransitionPolicy.validate(oldStatus, nextStatus, payload.comment());
 
         request.setStatus(nextStatus);
-        RepairRequest saved = requestRepository.save(request);
+        RepairRequest saved = requestRepository.saveAndFlush(request);
         User actor = userRepository.getReferenceById(currentUser.id());
 
         auditService.log(
@@ -657,6 +675,9 @@ public class RequestService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Clients cannot update requests");
         }
         assertVersionMatches(request, payload.version());
+        if (request.getStatus() == RequestStatus.DONE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot modify a completed request");
+        }
 
         String nextContactPerson = payload.contactPerson().trim();
         String nextDescription = payload.description().trim();
@@ -678,7 +699,7 @@ public class RequestService {
         request.setDescription(nextDescription);
         request.setInternalNotes(trimToNull(payload.internalNotes()));
 
-        RepairRequest saved = requestRepository.save(request);
+        RepairRequest saved = requestRepository.saveAndFlush(request);
         Map<String, Object> newValues = new LinkedHashMap<>();
         newValues.put("contact_person", saved.getContactPerson());
         newValues.put("description", saved.getDescription());
@@ -710,7 +731,10 @@ public class RequestService {
     }
 
     private void assertVersionMatches(RepairRequest request, Long expectedVersion) {
-        if (expectedVersion != null && !Objects.equals(request.getVersion(), expectedVersion)) {
+        if (expectedVersion == null) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "Version is required");
+        }
+        if (!Objects.equals(request.getVersion(), expectedVersion)) {
             throw new ApiException(HttpStatus.CONFLICT, "Request was modified by another user");
         }
     }
@@ -781,7 +805,17 @@ public class RequestService {
                         .findWithRelationsById(id)
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "Request not found"));
-        accessPolicy.checkCanView(currentUser, request);
+        try {
+            accessPolicy.checkCanView(currentUser, request);
+        } catch (ApiException ex) {
+            if (ex.getStatus() == HttpStatus.FORBIDDEN
+                    && currentUser != null
+                    && (currentUser.role() == Role.CLIENT
+                            || currentUser.role() == Role.TECHNICIAN)) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "Request not found");
+            }
+            throw ex;
+        }
         return request;
     }
 

@@ -11,6 +11,7 @@ import type {
   RepairRequest,
   RequestDetail,
   StatusStats,
+  TechnicianOption,
   TechnicianWorkload,
   UpdateUserPayload,
   User,
@@ -73,6 +74,10 @@ export class AuthApiAdapter {
   getMe(): Promise<User> {
     return this.http.get<User>("/auth/me");
   }
+
+  logout(): Promise<void> {
+    return this.http.post<void>("/auth/logout");
+  }
 }
 
 export class RequestsApiAdapter {
@@ -107,23 +112,20 @@ export class RequestsApiAdapter {
 
   update(
     id: string,
-    data: Partial<RepairRequest> & { comment?: string; version?: number }
+    data: Partial<RepairRequest> & { comment?: string; version: number }
   ): Promise<RepairRequest> {
     return this.http.patch<RepairRequest>(`/requests/${id}`, data);
   }
 
   updateStatus(
     id: string,
-    data: { status: string; comment?: string; version?: number }
+    data: { status: string; comment?: string; version: number }
   ): Promise<RepairRequest> {
     return this.http.post<RepairRequest>(`/requests/${id}/status`, data);
   }
 
-  assign(id: string, technician_id: string, version?: number): Promise<RepairRequest> {
-    return this.http.post<RepairRequest>(
-      `/requests/${id}/assign`,
-      version !== undefined ? { technician_id, version } : { technician_id }
-    );
+  assign(id: string, technician_id: string, version: number): Promise<RepairRequest> {
+    return this.http.post<RepairRequest>(`/requests/${id}/assign`, { technician_id, version });
   }
 
   getStats(params: Record<string, unknown> = {}): Promise<StatusStats> {
@@ -180,8 +182,8 @@ export class UsersApiAdapter {
     return this.http.get<User[]>("/users");
   }
 
-  getTechnicians(): Promise<User[]> {
-    return this.http.get<User[]>("/users/technicians");
+  getTechnicians(): Promise<TechnicianOption[]> {
+    return this.http.get<TechnicianOption[]>("/users/technicians");
   }
 
   create(data: CreateUserPayload): Promise<User> {

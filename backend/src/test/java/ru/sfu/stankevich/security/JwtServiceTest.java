@@ -16,14 +16,15 @@ class JwtServiceTest {
             "stankevich-dev-only-secret-key-at-least-32-bytes-long";
 
     @Test
-    void generateAndExtractUserIdRoundtrip() {
+    void generateAndExtractClaimsRoundtripIncludesTokenVersion() {
         JwtService jwtService = createService(SECRET, 60);
         UUID userId = UUID.randomUUID();
 
-        String token = jwtService.generateToken(userId);
-        Optional<UUID> extracted = jwtService.extractUserId(token);
+        String token = jwtService.generateToken(userId, 3);
+        Optional<JwtService.TokenClaims> claims = jwtService.extractClaims(token);
 
-        assertThat(extracted).contains(userId);
+        assertThat(claims).contains(new JwtService.TokenClaims(userId, 3));
+        assertThat(jwtService.extractUserId(token)).contains(userId);
     }
 
     @Test
@@ -32,20 +33,23 @@ class JwtServiceTest {
         JwtService otherService =
                 createService("another-different-secret-key-for-testing-purposes-12345", 60);
 
-        assertThat(jwtService.extractUserId("not.a.jwt")).isEmpty();
-        assertThat(jwtService.extractUserId("")).isEmpty();
-        assertThat(jwtService.extractUserId(null)).isEmpty();
+        assertThat(jwtService.extractClaims("not.a.jwt")).isEmpty();
+        assertThat(jwtService.extractClaims("")).isEmpty();
+        assertThat(jwtService.extractClaims(null)).isEmpty();
 
-        String foreignToken = otherService.generateToken(UUID.randomUUID());
-        assertThat(jwtService.extractUserId(foreignToken)).isEmpty();
+        String foreignToken = otherService.generateToken(UUID.randomUUID(), 0);
+        assertThat(jwtService.extractClaims(foreignToken)).isEmpty();
+
+        String negativeVerToken = jwtService.generateToken(UUID.randomUUID(), -1);
+        assertThat(jwtService.extractClaims(negativeVerToken)).isEmpty();
     }
 
     @Test
     void rejectsExpiredToken() {
         JwtService expiredService = createService(SECRET, -5);
-        String token = expiredService.generateToken(UUID.randomUUID());
+        String token = expiredService.generateToken(UUID.randomUUID(), 0);
 
-        assertThat(expiredService.extractUserId(token)).isEmpty();
+        assertThat(expiredService.extractClaims(token)).isEmpty();
     }
 
     @Test

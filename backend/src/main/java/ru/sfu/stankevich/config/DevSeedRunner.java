@@ -9,6 +9,8 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,7 +38,7 @@ import ru.sfu.stankevich.repository.UserRepository;
  * ключей при уже существующих email.
  */
 @Component
-@Profile({"dev", "test"})
+@Profile({"dev & !prod", "test & !prod"})
 @Order(1)
 public class DevSeedRunner implements ApplicationRunner {
 
@@ -76,6 +78,7 @@ public class DevSeedRunner implements ApplicationRunner {
     private final AuditLogRepository auditLogRepository;
     private final NotificationRepository notificationRepository;
     private final PasswordEncoder passwordEncoder;
+    private final Environment environment;
 
     public DevSeedRunner(
             UserRepository userRepository,
@@ -84,7 +87,8 @@ public class DevSeedRunner implements ApplicationRunner {
             CommentRepository commentRepository,
             AuditLogRepository auditLogRepository,
             NotificationRepository notificationRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            Environment environment) {
         this.userRepository = userRepository;
         this.machineRepository = machineRepository;
         this.requestRepository = requestRepository;
@@ -92,11 +96,16 @@ public class DevSeedRunner implements ApplicationRunner {
         this.auditLogRepository = auditLogRepository;
         this.notificationRepository = notificationRepository;
         this.passwordEncoder = passwordEncoder;
+        this.environment = environment;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
+        if (environment != null && environment.acceptsProfiles(Profiles.of("prod"))) {
+            throw new IllegalStateException(
+                    "DevSeedRunner must never execute when prod profile is active");
+        }
         String[] cachedHash = new String[1];
         Supplier<String> demoHashSupplier =
                 () -> {

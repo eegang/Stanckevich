@@ -49,10 +49,11 @@ public class RequestController {
 
     @GetMapping
     public PageResponse<RequestDto> list(
-            @RequestParam(defaultValue = "1") @Min(1) int page,
+            @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
             @RequestParam(required = false) RequestStatus status,
-            @RequestParam(required = false) String search,
+            @RequestParam(required = false) @Size(max = 200, message = "Search query is too long")
+                    String search,
             @RequestParam(defaultValue = "created_at") String sort,
             @RequestParam(defaultValue = "desc") String order,
             @RequestParam(name = "client_id", required = false) UUID clientId,

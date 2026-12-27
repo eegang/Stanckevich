@@ -25,11 +25,11 @@
 3. **База данных PostgreSQL** хранит нормализованную до 3НФ модель данных (пользователи, станочное оборудование, заявки на ТО и ремонт, комментарии, вложения, уведомления, аудит).
 
 ## Конфигурация и запуск проекта
-- **Docker Compose (PostgreSQL 16 + Spring Boot):**
+- **Docker Compose (PostgreSQL 16 + Spring Boot + unprivileged Nginx):**
   ```bash
   docker compose up -d --build
   ```
-  Проверка состояния сервиса: `GET http://localhost:8080/api/health` (`{"status":"ok","database":"connected"}`), документация API (Swagger UI): `http://localhost:8080/api/swagger-ui.html`.
+  В Docker Compose порт backend `8080` закрыт снаружи (`expose: ["8080"]`) — весь трафик (SPA и REST API) проходит через Nginx на `http://localhost:5173`. Проверка состояния сервиса: `GET http://localhost:5173/api/health` (`{"status":"ok","database":"connected"}`). Swagger UI отключён по умолчанию (включается только в `dev`-профиле или при `SPRINGDOC_ENABLED=true`).
 - **Backend (Spring Boot, локальный запуск в режиме разработки на Java 21):**
   ```bash
   npm run dev:backend
@@ -67,23 +67,26 @@
   npm run db:restore:verify   # проверка восстановления БД и целостности архива вложений
   ```
 - **API, OpenAPI и тестирование контракта (Модуль 6):**
-  - Базовый URL API (Spring Boot): `http://localhost:8080/api`
+  - Базовый URL API (через Nginx в Docker Compose): `http://localhost:5173/api` (при локальном `npm run dev:backend` — `http://localhost:8080/api`)
   - Mock-сервер по спецификации (Prism): `http://localhost:4010` (`npm run api:mock`)
   - Интерактивная документация Swagger UI: [`docs/api/index.html`](docs/api/index.html)
-  - Время жизни JWT-токена по умолчанию: `JWT_EXPIRATION_MINUTES=120` (2 часа)
+  - Аутентификация: **cookie-only JWT** (`stankevich_session` `HttpOnly; SameSite=Strict` + двойная CSRF-защита `XSRF-TOKEN` / `X-XSRF-TOKEN`, отзыв сессии через `POST /api/auth/logout` и `token_version`; `JWT_EXPIRATION_MINUTES=120`)
   ```bash
   npm run api:lint            # валидация docs/api/openapi.yaml через Redocly CLI
   npm run api:mock            # запуск контрактной mock-заглушки Prism на :4010
-  npm run test:api            # прогон 16 автотестов Bruno (tests/api) против :8080/api
+  npm run test:api            # прогон автотестов Bruno (tests/api) против :5173/api
   ```
-  Пример получения JWT и запроса списка заявок:
+  Пример входа (cookie-сессия), запроса списка заявок и выхода:
   ```bash
-  TOKEN=$(curl -s -X POST http://localhost:8080/api/auth/login \
+  curl -s -c /tmp/cookies.txt -X POST http://localhost:5173/api/auth/login \
     -H "Content-Type: application/json" \
-    -d '{"email":"manager@test.com","password":"password123"}' | jq -r .token)
-  curl -s -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/requests?page=1&limit=10"
+    -d '{"email":"manager@test.com","password":"password123"}'
+  curl -s -b /tmp/cookies.txt "http://localhost:5173/api/requests?page=1&limit=10"
+  XSRF=$(awk '$6=="XSRF-TOKEN"{print $7}' /tmp/cookies.txt)
+  curl -s -b /tmp/cookies.txt -X POST http://localhost:5173/api/auth/logout \
+    -H "X-XSRF-TOKEN: $XSRF"
   ```
-- **Frontend (React.js + Axios):** базовый URL сервера задаётся переменной окружения `VITE_API_URL` (по умолчанию `http://localhost:8080/api`); запуск в режиме разработки выполняется из `frontend/` командой `npm run dev`.
+- **Frontend (React.js + Axios):** базовый URL сервера задаётся переменной окружения `VITE_API_URL` (по умолчанию относительный `"/api"`, проксируемый через Nginx); запуск в режиме разработки выполняется из `frontend/` командой `npm run dev`.
 
 ## Процесс командной разработки и релизы
 - **Модель ветвления:** GitHub Flow с защищённой веткой `main`, взаимным код-ревью через Pull Request и коммитами по стандарту Conventional Commits — [`docs/branching_model.md`](docs/branching_model.md)
@@ -139,8 +142,8 @@
 - **Способ сборки:** классическая разработка SPA на React 19 + TypeScript + Tailwind CSS (`frontend/src/`) поверх REST API — см. [`docs/module7/adr/004_interface_approach.md`](docs/module7/adr/004_interface_approach.md).
 - **Перечень экранов (11 маршрутов):** `/login`, `/register`, `/client/dashboard`, `/client/requests`, `/client/requests/new`, `/client/requests/:id`, `/manager/dashboard` (с отчётом за период и CSV), `/manager/requests`, `/manager/users`, `/technician/dashboard`, `/technician/requests` — см. [`docs/module7/ui_spec.md`](docs/module7/ui_spec.md).
 - **Адреса сред и порядок доступа:**
-  - Frontend (Vite dev / preview): `http://localhost:5173` (`npm --prefix frontend run dev`)
-  - Backend API (Spring Boot): `http://localhost:8080/api`
+  - Frontend (Nginx / Vite dev): `http://localhost:5173` (`docker compose up -d --build` или `npm --prefix frontend run dev`)
+  - Backend API (через Nginx proxy): `http://localhost:5173/api` (порт `8080` в Compose закрыт снаружи)
   - Mock-сервер OpenAPI (Prism): `http://localhost:4010` (`npm run api:mock`)
   - Тестовые учётные записи (только в профиле `dev`, через `DevSeedRunner`): `client@test.com` / `password123` (клиент), `manager@test.com` / `password123` (менеджер), `tech1@test.com` / `password123` (техник).
 - **Документация и артефакты Модуля 7:**
@@ -154,7 +157,7 @@
   ```bash
   cp .env.example .env       # задайте POSTGRES_PASSWORD, JWT_SECRET и BOOTSTRAP_MANAGER_* (для prod)
   docker compose up -d --build
-  curl -s http://localhost:8080/api/health
+  curl -s http://localhost:5173/api/health
   ```
   Подробная пошаговая инструкция: [`docs/module8/deployment_instruction.md`](docs/module8/deployment_instruction.md).
 - **Конфигурационные файлы:** единый корневой multi-stage [`Dockerfile`](Dockerfile) для backend, [`frontend/Dockerfile`](frontend/Dockerfile), [`.dockerignore`](.dockerignore), [`docker-compose.yml`](docker-compose.yml), [`.env.example`](.env.example).

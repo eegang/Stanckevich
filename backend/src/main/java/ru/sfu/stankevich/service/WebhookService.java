@@ -7,8 +7,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -16,6 +19,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,11 +32,13 @@ import ru.sfu.stankevich.domain.RepairRequest;
 
 /**
  * Асинхронно отправляет исходящие HTTP-вебхуки о событиях жизненного цикла заявок строго после
- * фиксации транзакции, с таймаутами, экспоненциальным backoff при 5xx/сетевых ошибках и корректным
- * завершением фонового пула.
+ * фиксации транзакции, с проверкой HTTPS (L4), опциональной HMAC-SHA256 подписью, таймаутами,
+ * экспоненциальным backoff при 5xx/сетевых ошибках и корректным завершением фонового пула.
  */
 @Service
 public class WebhookService {
+
+    public static final String SIGNATURE_HEADER = "X-Webhook-Signature";
 
     private static final Logger LOG = LoggerFactory.getLogger(WebhookService.class);
     private static final int DEFAULT_MAX_ATTEMPTS = 3;
@@ -117,15 +124,29 @@ public class WebhookService {
         String json;
         HttpRequest httpRequest;
         try {
+            URI uri = URI.create(targetUrl);
+            if (!isAllowedScheme(uri)) {
+                LOG.warn("Refusing to deliver webhook over disallowed scheme: {}", uri.getScheme());
+                return CompletableFuture.completedFuture(null);
+            }
+
             json = objectMapper.writeValueAsString(payload);
             long timeoutMs = resolveTimeoutMs(appProperties);
-            httpRequest =
+            HttpRequest.Builder builder =
                     HttpRequest.newBuilder()
-                            .uri(URI.create(targetUrl))
+                            .uri(uri)
                             .timeout(Duration.ofMillis(timeoutMs))
                             .header("Content-Type", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString(json))
-                            .build();
+                            .POST(HttpRequest.BodyPublishers.ofString(json));
+
+            String secret =
+                    appProperties.getWebhook() != null
+                            ? appProperties.getWebhook().getSecret()
+                            : null;
+            if (secret != null && !secret.isBlank()) {
+                builder.header(SIGNATURE_HEADER, "sha256=" + computeHmacSha256(secret, json));
+            }
+            httpRequest = builder.build();
         } catch (JsonProcessingException | IllegalArgumentException ex) {
             LOG.warn("Failed to build webhook request {}: {}", targetUrl, ex.getMessage());
             return CompletableFuture.completedFuture(null);
@@ -133,6 +154,30 @@ public class WebhookService {
 
         Object event = payload.get("event");
         return attemptSend(targetUrl, event, httpRequest, 1);
+    }
+
+    private boolean isAllowedScheme(URI uri) {
+        String scheme = uri.getScheme();
+        if (scheme == null) {
+            return false;
+        }
+        boolean requireHttps =
+                appProperties.getWebhook() != null && appProperties.getWebhook().isRequireHttps();
+        if (requireHttps) {
+            return "https".equalsIgnoreCase(scheme);
+        }
+        return "https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme);
+    }
+
+    static String computeHmacSha256(String secret, String body) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] digest = mac.doFinal(body.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (GeneralSecurityException ex) {
+            throw new IllegalStateException("HmacSHA256 algorithm unavailable", ex);
+        }
     }
 
     private void fireAndForget(String targetUrl, Map<String, Object> payload) {

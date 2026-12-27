@@ -66,7 +66,6 @@ export default function ManagerDashboard() {
       setUnassignedTotal(unassignedResponse.meta.total);
       setTechWorkload(workloadResponse);
     } catch (error) {
-      console.error(error);
       setLoadError(extractApiError(error, "Не удалось загрузить данные панели менеджера"));
     } finally {
       setLoading(false);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Filter, User as UserIcon, UserPlus } from "lucide-react";
 import { Button } from "../shared/ui/Button";
@@ -12,11 +12,11 @@ import { TableSkeleton } from "../shared/ui/Skeleton";
 import { StatusBadge } from "../shared/ui/StatusBadge";
 import { classifyApiError, extractApiError, formatDate } from "../shared/lib/utils";
 import { requestsApi, usersApi } from "../services/api";
-import type { RepairRequest, Status, User } from "../shared/types";
+import type { RepairRequest, Status, TechnicianOption } from "../shared/types";
 
 export default function ManagerRequestsPage() {
   const [requests, setRequests] = useState<RepairRequest[]>([]);
-  const [technicians, setTechnicians] = useState<User[]>([]);
+  const [technicians, setTechnicians] = useState<TechnicianOption[]>([]);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -39,18 +39,13 @@ export default function ManagerRequestsPage() {
           setTechnicians(techs);
         }
       })
-      .catch((error) => {
-        console.error(error);
+      .catch(() => {
+        // Technician dropdown stays empty if fetch fails
       });
     return () => {
       cancelled = true;
     };
   }, []);
-
-  const activeTechnicians = useMemo(
-    () => technicians.filter((tech) => tech.is_active),
-    [technicians]
-  );
 
   const loadRequests = useCallback(
     async (signal?: AbortSignal) => {
@@ -74,7 +69,6 @@ export default function ManagerRequestsPage() {
         setTotalPages(requestsResponse.meta.pages || requestsResponse.meta.totalPages || 1);
       } catch (error) {
         if (signal?.aborted) return;
-        console.error(error);
         setLoadError(extractApiError(error, "Не удалось загрузить список заявок"));
       } finally {
         if (!signal?.aborted) {
@@ -166,7 +160,7 @@ export default function ManagerRequestsPage() {
                   { value: "", label: "Все техники" },
                   ...technicians.map((tech) => ({
                     value: tech.id,
-                    label: tech.is_active ? tech.full_name : `${tech.full_name} (неактивен)`,
+                    label: tech.full_name,
                   })),
                 ]}
                 value={technicianFilter}
@@ -315,7 +309,7 @@ export default function ManagerRequestsPage() {
             <Select
               label="Техник"
               placeholder="Выберите техника..."
-              options={activeTechnicians.map((tech) => ({
+              options={technicians.map((tech) => ({
                 value: tech.id,
                 label: tech.full_name,
               }))}

@@ -55,7 +55,10 @@ public abstract class AbstractIntegrationTest {
             registry.add("spring.datasource.password", postgres::getPassword);
         }
         registry.add("app.jwt.secret", () -> TEST_JWT_KEY);
+        registry.add("app.jwt.cookie-secure", () -> "false");
+        registry.add("app.csrf.enabled", () -> "true");
         registry.add("app.rate-limit.enabled", () -> "false");
+        registry.add("springdoc.api-docs.enabled", () -> "true");
         registry.add("app.storage.upload-dir", () -> tempUploadDir.toAbsolutePath().toString());
     }
 

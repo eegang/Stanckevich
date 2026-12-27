@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # Еженедельное полное резервное копирование PostgreSQL (pg_dump -Fc -Z 9) и вложений uploads
 # Правило 3-2-1: локальная копия + синхронизация в облачное S3-хранилище
@@ -83,6 +84,7 @@ backup_uploads() {
 
     tar -tzf "${target_archive}" >/dev/null
     sha256_file "${target_archive}" > "${target_archive}.sha256"
+    chmod 600 "${target_archive}" "${target_archive}.sha256"
     local uploads_size uploads_sha
     uploads_size="$(du -h "${target_archive}" | awk '{print $1}')"
     uploads_sha="$(awk '{print $1}' "${target_archive}.sha256")"
@@ -95,9 +97,9 @@ mkdir -p "${WEEKLY_DIR}"
 echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] Старт полного резервного копирования БД '${DB_NAME}'..."
 if use_docker_pg; then
     echo "[INFO] Используется Docker-контейнер PostgreSQL: ${BACKUP_CONTAINER}"
-    docker exec -e PGPASSWORD="${PGPASSWORD}" "${BACKUP_CONTAINER}" \
+    docker exec -e PGPASSWORD "${BACKUP_CONTAINER}" \
         pg_dump -U "${PGUSER}" -Fc -Z 9 "${DB_NAME}" > "${DUMP_FILE}"
-    docker exec -i -e PGPASSWORD="${PGPASSWORD}" "${BACKUP_CONTAINER}" \
+    docker exec -i -e PGPASSWORD "${BACKUP_CONTAINER}" \
         pg_restore -l < "${DUMP_FILE}" >/dev/null
 else
     if ! command -v pg_dump >/dev/null 2>&1 || ! command -v pg_restore >/dev/null 2>&1; then
@@ -109,6 +111,7 @@ else
 fi
 
 sha256_file "${DUMP_FILE}" > "${DUMP_FILE}.sha256"
+chmod 600 "${DUMP_FILE}" "${DUMP_FILE}.sha256"
 
 UPLOADS_BACKED_UP=false
 if backup_uploads "${UPLOADS_ARCHIVE}"; then

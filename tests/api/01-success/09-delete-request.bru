@@ -7,11 +7,12 @@ meta {
 delete {
   url: {{baseUrl}}/requests/{{createdRequestId}}
   body: none
-  auth: bearer
+  auth: none
 }
 
-auth:bearer {
-  token: {{managerToken}}
+headers {
+  Cookie: stankevich_session={{managerSessionCookie}}; XSRF-TOKEN={{managerXsrfToken}}
+  X-XSRF-TOKEN: {{managerXsrfToken}}
 }
 
 assert {

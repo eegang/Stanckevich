@@ -1,8 +1,13 @@
 package ru.sfu.stankevich.web;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,11 +22,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.sfu.stankevich.domain.User;
+import ru.sfu.stankevich.domain.UserAuditLog;
 import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
+import ru.sfu.stankevich.repository.UserAuditLogRepository;
 import ru.sfu.stankevich.repository.UserRepository;
 import ru.sfu.stankevich.security.UserPrincipal;
 import ru.sfu.stankevich.web.dto.CreateUserPayload;
+import ru.sfu.stankevich.web.dto.TechnicianOptionDto;
 import ru.sfu.stankevich.web.dto.UpdateUserPayload;
 import ru.sfu.stankevich.web.dto.UserDto;
 
@@ -30,11 +38,19 @@ import ru.sfu.stankevich.web.dto.UserDto;
 public class UserController {
 
     private final UserRepository userRepository;
+    private final UserAuditLogRepository userAuditLogRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ObjectMapper objectMapper;
 
-    public UserController(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserController(
+            UserRepository userRepository,
+            UserAuditLogRepository userAuditLogRepository,
+            PasswordEncoder passwordEncoder,
+            ObjectMapper objectMapper) {
         this.userRepository = userRepository;
+        this.userAuditLogRepository = userAuditLogRepository;
         this.passwordEncoder = passwordEncoder;
+        this.objectMapper = objectMapper;
     }
 
     @GetMapping
@@ -61,13 +77,14 @@ public class UserController {
 
     @GetMapping("/technicians")
     @Transactional(readOnly = true)
-    public List<UserDto> listTechnicians(@AuthenticationPrincipal UserPrincipal currentUser) {
-        if (currentUser == null
-                || (currentUser.role() != Role.MANAGER && currentUser.role() != Role.TECHNICIAN)) {
+    public List<TechnicianOptionDto> listTechnicians(
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+        // S5: Restrict technician picker to MANAGER only and return minimal DTO without PII
+        if (currentUser == null || currentUser.role() != Role.MANAGER) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Access denied");
         }
         return userRepository.findAllByRoleAndActiveTrueOrderByFullNameAsc(Role.TECHNICIAN).stream()
-                .map(UserDto::from)
+                .map(TechnicianOptionDto::from)
                 .toList();
     }
 
@@ -94,6 +111,16 @@ public class UserController {
         user.setActive(true);
 
         User saved = userRepository.save(user);
+
+        Map<String, Object> createdSnapshot = new LinkedHashMap<>();
+        createdSnapshot.put("email", saved.getEmail());
+        createdSnapshot.put("full_name", saved.getFullName());
+        createdSnapshot.put("role", saved.getRole().getValue());
+        createdSnapshot.put("is_active", saved.isActive());
+        createdSnapshot.put("company_name", saved.getCompanyName());
+        createdSnapshot.put("phone", saved.getPhone());
+        recordUserAudit(saved, currentUser.id(), "user_created", null, createdSnapshot);
+
         return UserDto.from(saved);
     }
 
@@ -122,28 +149,101 @@ public class UserController {
                         .orElseThrow(
                                 () -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
 
+        boolean removesActiveManager =
+                user.getRole() == Role.MANAGER
+                        && user.isActive()
+                        && ((payload.role() != null && payload.role() != Role.MANAGER)
+                                || Boolean.FALSE.equals(payload.isActive()));
+        if (removesActiveManager) {
+            List<User> activeManagers = userRepository.findActiveByRoleForUpdate(Role.MANAGER);
+            if (activeManagers.size() <= 1) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Cannot demote or deactivate the last active manager");
+            }
+        }
+
+        Map<String, Object> oldValues = new LinkedHashMap<>();
+        Map<String, Object> newValues = new LinkedHashMap<>();
+        boolean revokeSessions = false;
+
         if (payload.fullName() != null) {
             String trimmedName = payload.fullName().trim();
             if (trimmedName.isEmpty()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Full name cannot be blank");
             }
-            user.setFullName(trimmedName);
+            if (!Objects.equals(user.getFullName(), trimmedName)) {
+                oldValues.put("full_name", user.getFullName());
+                newValues.put("full_name", trimmedName);
+                user.setFullName(trimmedName);
+            }
         }
         if (payload.companyName() != null) {
-            user.setCompanyName(trimToNull(payload.companyName()));
+            String trimmedCompany = trimToNull(payload.companyName());
+            if (!Objects.equals(user.getCompanyName(), trimmedCompany)) {
+                oldValues.put("company_name", user.getCompanyName());
+                newValues.put("company_name", trimmedCompany);
+                user.setCompanyName(trimmedCompany);
+            }
         }
         if (payload.phone() != null) {
-            user.setPhone(trimToNull(payload.phone()));
+            String trimmedPhone = trimToNull(payload.phone());
+            if (!Objects.equals(user.getPhone(), trimmedPhone)) {
+                oldValues.put("phone", user.getPhone());
+                newValues.put("phone", trimmedPhone);
+                user.setPhone(trimmedPhone);
+            }
         }
-        if (payload.role() != null) {
+        if (payload.role() != null && payload.role() != user.getRole()) {
+            oldValues.put("role", user.getRole().getValue());
+            newValues.put("role", payload.role().getValue());
             user.setRole(payload.role());
+            revokeSessions = true;
         }
-        if (payload.isActive() != null) {
+        if (payload.isActive() != null && payload.isActive() != user.isActive()) {
+            oldValues.put("is_active", user.isActive());
+            newValues.put("is_active", payload.isActive());
             user.setActive(payload.isActive());
+            if (!payload.isActive()) {
+                revokeSessions = true;
+            }
+        }
+
+        if (revokeSessions) {
+            user.incrementTokenVersion();
         }
 
         User saved = userRepository.save(user);
+        if (!newValues.isEmpty()) {
+            recordUserAudit(saved, currentUser.id(), "user_updated", oldValues, newValues);
+        }
         return UserDto.from(saved);
+    }
+
+    private void recordUserAudit(
+            User targetUser,
+            UUID actorId,
+            String action,
+            Map<String, ?> oldValue,
+            Map<String, ?> newValue) {
+        UserAuditLog logEntry = new UserAuditLog();
+        logEntry.setTargetUser(targetUser);
+        logEntry.setPerformedBy(userRepository.getReferenceById(actorId));
+        logEntry.setAction(action);
+        logEntry.setOldValue(toJson(oldValue));
+        logEntry.setNewValue(toJson(newValue));
+        userAuditLogRepository.save(logEntry);
+    }
+
+    private String toJson(Map<String, ?> map) {
+        if (map == null || map.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(map);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize user audit log payload", ex);
+        }
     }
 
     private void requireManager(UserPrincipal currentUser) {

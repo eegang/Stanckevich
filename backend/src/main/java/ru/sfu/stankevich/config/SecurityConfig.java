@@ -3,6 +3,7 @@ package ru.sfu.stankevich.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import ru.sfu.stankevich.error.ErrorResponse;
 import ru.sfu.stankevich.security.AuthRateLimitFilter;
+import ru.sfu.stankevich.security.CsrfCookieFilter;
 import ru.sfu.stankevich.security.JwtAuthFilter;
 
 @Configuration
@@ -25,16 +27,22 @@ import ru.sfu.stankevich.security.JwtAuthFilter;
 public class SecurityConfig {
 
     private final AuthRateLimitFilter authRateLimitFilter;
+    private final CsrfCookieFilter csrfCookieFilter;
     private final JwtAuthFilter jwtAuthFilter;
     private final ObjectMapper objectMapper;
+    private final boolean springdocEnabled;
 
     public SecurityConfig(
             AuthRateLimitFilter authRateLimitFilter,
+            CsrfCookieFilter csrfCookieFilter,
             JwtAuthFilter jwtAuthFilter,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            @Value("${springdoc.api-docs.enabled:false}") boolean springdocEnabled) {
         this.authRateLimitFilter = authRateLimitFilter;
+        this.csrfCookieFilter = csrfCookieFilter;
         this.jwtAuthFilter = jwtAuthFilter;
         this.objectMapper = objectMapper;
+        this.springdocEnabled = springdocEnabled;
     }
 
     @Bean
@@ -48,17 +56,18 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(
-                        auth ->
+                        auth -> {
+                            auth.requestMatchers("/auth/login", "/auth/register", "/health")
+                                    .permitAll();
+                            if (springdocEnabled) {
                                 auth.requestMatchers(
-                                                "/auth/login",
-                                                "/auth/register",
-                                                "/health",
                                                 "/swagger-ui/**",
                                                 "/swagger-ui.html",
                                                 "/v3/api-docs/**")
-                                        .permitAll()
-                                        .anyRequest()
-                                        .authenticated())
+                                        .permitAll();
+                            }
+                            auth.anyRequest().authenticated();
+                        })
                 .exceptionHandling(
                         ex ->
                                 ex.authenticationEntryPoint(
@@ -74,7 +83,8 @@ public class SecurityConfig {
                                                                 HttpServletResponse.SC_FORBIDDEN,
                                                                 "Access denied")))
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(authRateLimitFilter, JwtAuthFilter.class)
+                .addFilterAfter(authRateLimitFilter, JwtAuthFilter.class)
+                .addFilterAfter(csrfCookieFilter, AuthRateLimitFilter.class)
                 .build();
     }
 

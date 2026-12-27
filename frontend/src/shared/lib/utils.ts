@@ -53,12 +53,36 @@ const RFC9457_TRANSLATIONS: Array<[RegExp, string]> = [
     /^Cannot (add comments|upload attachments) to a completed request/i,
     "Нельзя изменять завершённую заявку",
   ],
+  [/^Cannot modify a completed request/i, "Нельзя изменять завершённую заявку"],
   [/^Maximum number of attachments/i, "Превышено максимальное количество вложений к заявке"],
   [
     /^Cannot (deactivate|demote|disable) yourself/i,
     "Нельзя деактивировать или понизить собственную учётную запись",
   ],
+  [
+    /^Cannot (deactivate|demote) the last active manager/i,
+    "Нельзя удалить или заблокировать последнего активного менеджера",
+  ],
+  [/^Date range cannot exceed/i, "Период отчёта не может превышать 366 дней"],
 ];
+
+const SAFE_EXTENSION_BY_MIME: Record<string, string> = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "application/pdf": ".pdf",
+};
+
+export function sanitizeDownloadFilename(fileName: string, mimeType: string): string {
+  const safeExt = SAFE_EXTENSION_BY_MIME[mimeType.toLowerCase()];
+  const baseName = fileName.replace(/^.*[\\/]/, "").trim();
+  const cleanedBase = baseName.replace(/[^a-zA-Z0-9а-яА-ЯёЁ _.-]/g, "_").replace(/^\.+/, "");
+  if (!safeExt) {
+    return cleanedBase || "attachment";
+  }
+  const stem = cleanedBase.replace(/(\.[a-zA-Z0-9]{1,10})+$/, "").trim() || "attachment";
+  return `${stem}${safeExt}`;
+}
 
 export function formatLocalDateInput(date: Date): string {
   const year = date.getFullYear();

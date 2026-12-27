@@ -61,7 +61,7 @@ export default function RegisterPage() {
         company_name: form.company_name,
         phone: form.phone || undefined,
       });
-      login(response.user, response.token);
+      login(response.user);
       navigate("/client/dashboard");
     } catch (error: unknown) {
       setFormError(extractApiError(error, "Попробуйте снова"));

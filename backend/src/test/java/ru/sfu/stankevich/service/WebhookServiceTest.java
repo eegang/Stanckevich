@@ -3,6 +3,7 @@ package ru.sfu.stankevich.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -19,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import ru.sfu.stankevich.config.AppProperties;
 import ru.sfu.stankevich.domain.Machine;
 import ru.sfu.stankevich.domain.RepairRequest;
@@ -53,6 +55,45 @@ class WebhookServiceTest {
                     .containsEntry("status", "new")
                     .containsEntry("client_id", client.getId());
             assertThat(WebhookService.resolveTimeoutMs(props)).isEqualTo(3000L);
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void enforcesHttpsWhenRequiredAndSignsPayloadWithHmacSha256() throws Exception {
+        AppProperties props = new AppProperties();
+        props.getWebhook().setRequireHttps(true);
+        props.getWebhook().setSecret("super-webhook-signing-secret");
+
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> ok200 = mock(HttpResponse.class);
+        when(ok200.statusCode()).thenReturn(200);
+        when(httpClient.sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(CompletableFuture.completedFuture(ok200));
+
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+        WebhookService service =
+                new WebhookService(props, new ObjectMapper(), httpClient, executor, 2, 10L);
+        try {
+            // Plain HTTP rejected when requireHttps=true
+            service.sendPayloadAsync("http://hooks.example.test/insecure", Map.of("event", "test"))
+                    .get(5, TimeUnit.SECONDS);
+            verify(httpClient, never()).sendAsync(any(), any());
+
+            // HTTPS allowed and signed with X-Webhook-Signature: sha256=<hex>
+            service.sendPayloadAsync("https://hooks.example.test/secure", Map.of("event", "test"))
+                    .get(5, TimeUnit.SECONDS);
+
+            ArgumentCaptor<HttpRequest> reqCaptor = ArgumentCaptor.forClass(HttpRequest.class);
+            verify(httpClient, times(1)).sendAsync(reqCaptor.capture(), any());
+            String expectedSig =
+                    "sha256="
+                            + WebhookService.computeHmacSha256(
+                                    "super-webhook-signing-secret", "{\"event\":\"test\"}");
+            assertThat(reqCaptor.getValue().headers().firstValue(WebhookService.SIGNATURE_HEADER))
+                    .contains(expectedSig);
         } finally {
             service.shutdown();
         }

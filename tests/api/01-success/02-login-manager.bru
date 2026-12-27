@@ -19,12 +19,26 @@ body:json {
 
 assert {
   res.status: eq 200
-  res.body.token: isString
   res.body.user.role: eq manager
 }
 
 script:post-response {
   if (res.status === 200) {
-    bru.setEnvVar("managerToken", res.body.token);
+    const raw = res.getHeader("set-cookie");
+    const cookies = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+    for (const c of cookies) {
+      const mSession = c.match(/^stankevich_session=([^;]+)/);
+      if (mSession) bru.setEnvVar("managerSessionCookie", mSession[1]);
+      const mXsrf = c.match(/^XSRF-TOKEN=([^;]+)/);
+      if (mXsrf) bru.setEnvVar("managerXsrfToken", mXsrf[1]);
+    }
   }
+}
+
+tests {
+  test("cookie-only auth: no token in JSON body and session/CSRF cookies set", function () {
+    expect(res.getBody().token).to.be.undefined;
+    expect(bru.getEnvVar("managerSessionCookie")).to.be.a("string").and.not.empty;
+    expect(bru.getEnvVar("managerXsrfToken")).to.be.a("string").and.not.empty;
+  });
 }

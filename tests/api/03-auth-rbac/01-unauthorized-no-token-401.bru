@@ -1,5 +1,5 @@
 meta {
-  name: 01 - Unauthorized Missing Token (401)
+  name: 01 - Unauthorized Missing Cookie (401)
   type: http
   seq: 1
 }
@@ -8,6 +8,10 @@ get {
   url: {{baseUrl}}/requests
   body: none
   auth: none
+}
+
+headers {
+  Cookie: stankevich_session=
 }
 
 assert {

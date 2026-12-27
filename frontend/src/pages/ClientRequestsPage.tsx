@@ -32,7 +32,6 @@ export default function ClientRequestsPage() {
       try {
         const response = await requestsApi.getAll(
           {
-            client_id: user.id,
             page,
             limit: 10,
             status: statusFilter || undefined,
@@ -47,7 +46,6 @@ export default function ClientRequestsPage() {
         setTotalPages(response.meta.pages || response.meta.totalPages || 1);
       } catch (error) {
         if (signal?.aborted) return;
-        console.error(error);
         setLoadError(extractApiError(error, "Не удалось загрузить список заявок"));
       } finally {
         if (!signal?.aborted) {

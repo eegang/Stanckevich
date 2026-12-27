@@ -1,25 +1,40 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { authApi } from "../services/api";
 import { useAuth } from "../features/auth/model/auth";
 import { ROLE_ROUTE } from "../shared/lib/constants";
 import type { Role } from "../shared/types";
-import { AppLayout } from "../widgets/layout/AppLayout";
 import LoginPage from "../pages/LoginPage";
 import RegisterPage from "../pages/RegisterPage";
-import ClientDashboard from "../pages/ClientDashboard";
-import ManagerDashboard from "../pages/ManagerDashboard";
-import TechnicianDashboard from "../pages/TechnicianDashboard";
-import ClientRequestsPage from "../pages/ClientRequestsPage";
-import NewRequestPage from "../pages/NewRequestPage";
-import RequestDetailPage from "../pages/RequestDetailPage";
-import ManagerRequestsPage from "../pages/ManagerRequestsPage";
-import TechnicianRequestsPage from "../pages/TechnicianRequestsPage";
-import ManagerUsersPage from "../pages/ManagerUsersPage";
+
+const AppLayout = lazy(() =>
+  import("../widgets/layout/AppLayout").then((module) => ({ default: module.AppLayout }))
+);
+const ClientDashboard = lazy(() => import("../pages/ClientDashboard"));
+const ManagerDashboard = lazy(() => import("../pages/ManagerDashboard"));
+const TechnicianDashboard = lazy(() => import("../pages/TechnicianDashboard"));
+const ClientRequestsPage = lazy(() => import("../pages/ClientRequestsPage"));
+const NewRequestPage = lazy(() => import("../pages/NewRequestPage"));
+const RequestDetailPage = lazy(() => import("../pages/RequestDetailPage"));
+const ManagerRequestsPage = lazy(() => import("../pages/ManagerRequestsPage"));
+const TechnicianRequestsPage = lazy(() => import("../pages/TechnicianRequestsPage"));
+const ManagerUsersPage = lazy(() => import("../pages/ManagerUsersPage"));
+
+function PageLoader() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-neutral-50 text-sm text-neutral-500">
+      Загрузка...
+    </div>
+  );
+}
 
 function RoleLayoutRoute({ allowedRole }: { allowedRole: Role }) {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, authReady } = useAuth();
   const location = useLocation();
+
+  if (!authReady) {
+    return <PageLoader />;
+  }
 
   if (!isAuthenticated) {
     const callbackUrl = encodeURIComponent(`${location.pathname}${location.search}`);
@@ -30,42 +45,34 @@ function RoleLayoutRoute({ allowedRole }: { allowedRole: Role }) {
     return <Navigate to={user ? ROLE_ROUTE[user.role] || "/login" : "/login"} replace />;
   }
 
-  return <AppLayout />;
+  return (
+    <Suspense fallback={<PageLoader />}>
+      <AppLayout />
+    </Suspense>
+  );
 }
 
 function SessionBootstrap() {
-  const { isAuthenticated, token, setUser, logout } = useAuth();
-
   useEffect(() => {
-    if (!isAuthenticated || !token) {
-      return;
-    }
-
     let cancelled = false;
 
     authApi
       .getMe()
       .then((me) => {
-        const currentUser = useAuth.getState().user;
-        if (!cancelled && JSON.stringify(me) !== JSON.stringify(currentUser)) {
-          setUser(me);
+        if (!cancelled) {
+          useAuth.getState().login(me);
         }
       })
-      .catch((error: unknown) => {
-        console.error(error);
-        const status =
-          typeof error === "object" && error !== null && "response" in error
-            ? (error as { response?: { status?: number } }).response?.status
-            : undefined;
-        if (!cancelled && (status === 401 || status === 403)) {
-          logout();
+      .catch(() => {
+        if (!cancelled && !useAuth.getState().authReady) {
+          useAuth.getState().logout();
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, logout, setUser, token]);
+  }, []);
 
   return null;
 }
@@ -74,32 +81,34 @@ export default function App() {
   return (
     <BrowserRouter>
       <SessionBootstrap />
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
 
-        <Route element={<RoleLayoutRoute allowedRole="client" />}>
-          <Route path="/client/dashboard" element={<ClientDashboard />} />
-          <Route path="/client/requests" element={<ClientRequestsPage />} />
-          <Route path="/client/requests/new" element={<NewRequestPage />} />
-          <Route path="/client/requests/:id" element={<RequestDetailPage />} />
-        </Route>
+          <Route element={<RoleLayoutRoute allowedRole="client" />}>
+            <Route path="/client/dashboard" element={<ClientDashboard />} />
+            <Route path="/client/requests" element={<ClientRequestsPage />} />
+            <Route path="/client/requests/new" element={<NewRequestPage />} />
+            <Route path="/client/requests/:id" element={<RequestDetailPage />} />
+          </Route>
 
-        <Route element={<RoleLayoutRoute allowedRole="manager" />}>
-          <Route path="/manager/dashboard" element={<ManagerDashboard />} />
-          <Route path="/manager/requests" element={<ManagerRequestsPage />} />
-          <Route path="/manager/requests/:id" element={<RequestDetailPage />} />
-          <Route path="/manager/users" element={<ManagerUsersPage />} />
-        </Route>
+          <Route element={<RoleLayoutRoute allowedRole="manager" />}>
+            <Route path="/manager/dashboard" element={<ManagerDashboard />} />
+            <Route path="/manager/requests" element={<ManagerRequestsPage />} />
+            <Route path="/manager/requests/:id" element={<RequestDetailPage />} />
+            <Route path="/manager/users" element={<ManagerUsersPage />} />
+          </Route>
 
-        <Route element={<RoleLayoutRoute allowedRole="technician" />}>
-          <Route path="/technician/dashboard" element={<TechnicianDashboard />} />
-          <Route path="/technician/requests" element={<TechnicianRequestsPage />} />
-          <Route path="/technician/requests/:id" element={<RequestDetailPage />} />
-        </Route>
+          <Route element={<RoleLayoutRoute allowedRole="technician" />}>
+            <Route path="/technician/dashboard" element={<TechnicianDashboard />} />
+            <Route path="/technician/requests" element={<TechnicianRequestsPage />} />
+            <Route path="/technician/requests/:id" element={<RequestDetailPage />} />
+          </Route>
 
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

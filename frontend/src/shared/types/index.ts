@@ -14,7 +14,11 @@ export interface User {
 
 export interface AuthResponse {
   user: User;
-  token: string;
+}
+
+export interface TechnicianOption {
+  id: string;
+  full_name: string;
 }
 
 export interface CreateUserPayload {
@@ -36,7 +40,7 @@ export interface UpdateUserPayload {
 
 export interface RepairRequest {
   id: string;
-  version?: number;
+  version: number;
   client_id: string;
   client_name?: string;
   machine_name: string;

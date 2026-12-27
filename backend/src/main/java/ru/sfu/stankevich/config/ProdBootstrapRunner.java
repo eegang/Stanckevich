@@ -1,6 +1,9 @@
 package ru.sfu.stankevich.config;
 
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -23,10 +26,24 @@ import ru.sfu.stankevich.repository.UserRepository;
 public class ProdBootstrapRunner implements ApplicationRunner {
 
     private static final Logger LOG = LoggerFactory.getLogger(ProdBootstrapRunner.class);
-    private static final int MIN_PASSWORD_LENGTH = 6;
-    private static final int MAX_PASSWORD_LENGTH = 72;
+    private static final int MIN_PASSWORD_LENGTH = 12;
+    private static final int MAX_PASSWORD_UTF8_BYTES = 72;
     private static final int MAX_EMAIL_LENGTH = 255;
     private static final String DEFAULT_FULL_NAME = "Системный администратор";
+
+    private static final Set<String> WEAK_EXACT_PASSWORDS =
+            Set.of(
+                    "password123",
+                    "password1234",
+                    "password12345",
+                    "admin1234567",
+                    "admin12345678",
+                    "qwerty123456",
+                    "123456789012",
+                    "stankevich123");
+
+    private static final List<String> WEAK_PASSWORD_MARKERS =
+            List.of("change_me", "change-me", "changeme", "password", "qwerty", "123456");
 
     private final String managerEmail;
     private final String managerPassword;
@@ -106,13 +123,25 @@ public class ProdBootstrapRunner implements ApplicationRunner {
     }
 
     private static void validatePassword(String password) {
-        if (password.length() < MIN_PASSWORD_LENGTH || password.length() > MAX_PASSWORD_LENGTH) {
+        int utf8Length = password.getBytes(StandardCharsets.UTF_8).length;
+        if (password.length() < MIN_PASSWORD_LENGTH || utf8Length > MAX_PASSWORD_UTF8_BYTES) {
             throw new IllegalStateException(
-                    "BOOTSTRAP_MANAGER_PASSWORD must be between "
+                    "BOOTSTRAP_MANAGER_PASSWORD must be at least "
                             + MIN_PASSWORD_LENGTH
-                            + " and "
-                            + MAX_PASSWORD_LENGTH
-                            + " characters");
+                            + " characters and at most "
+                            + MAX_PASSWORD_UTF8_BYTES
+                            + " UTF-8 bytes");
+        }
+        String lower = password.trim().toLowerCase(Locale.ROOT);
+        if (WEAK_EXACT_PASSWORDS.contains(lower)) {
+            throw new IllegalStateException(
+                    "BOOTSTRAP_MANAGER_PASSWORD must not use a weak or default password");
+        }
+        for (String marker : WEAK_PASSWORD_MARKERS) {
+            if (lower.contains(marker)) {
+                throw new IllegalStateException(
+                        "BOOTSTRAP_MANAGER_PASSWORD must not use a weak or placeholder password");
+            }
         }
     }
 

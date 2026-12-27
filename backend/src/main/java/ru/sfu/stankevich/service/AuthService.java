@@ -12,7 +12,6 @@ import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
 import ru.sfu.stankevich.repository.UserRepository;
 import ru.sfu.stankevich.security.JwtService;
-import ru.sfu.stankevich.web.dto.AuthResponse;
 import ru.sfu.stankevich.web.dto.LoginRequest;
 import ru.sfu.stankevich.web.dto.RegisterRequest;
 import ru.sfu.stankevich.web.dto.UserDto;
@@ -31,6 +30,8 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
+    public record AuthSession(UserDto user, String token) {}
+
     public AuthService(
             UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
         this.userRepository = userRepository;
@@ -39,7 +40,7 @@ public class AuthService {
     }
 
     @Transactional
-    public AuthResponse register(RegisterRequest request) {
+    public AuthSession register(RegisterRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmail(normalizedEmail)) {
             throw new ApiException(HttpStatus.CONFLICT, "Email already registered");
@@ -56,12 +57,12 @@ public class AuthService {
         user.setActive(true);
 
         User saved = userRepository.save(user);
-        String token = jwtService.generateToken(saved.getId());
-        return new AuthResponse(UserDto.from(saved), token);
+        String token = jwtService.generateToken(saved.getId(), saved.getTokenVersion());
+        return new AuthSession(UserDto.from(saved), token);
     }
 
     @Transactional(readOnly = true)
-    public AuthResponse login(LoginRequest request) {
+    public AuthSession login(LoginRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
         Optional<User> userOpt = userRepository.findByEmail(normalizedEmail);
         if (userOpt.isEmpty()) {
@@ -74,14 +75,25 @@ public class AuthService {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
 
-        // Checked only after valid password verification so disabled accounts are not enumerable
-        // without knowing the password.
+        // L2: Unified 401 response for disabled accounts so attackers cannot confirm valid
+        // credentials for deactivated accounts.
         if (!user.isActive()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "User account is disabled");
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
 
-        String token = jwtService.generateToken(user.getId());
-        return new AuthResponse(UserDto.from(user), token);
+        String token = jwtService.generateToken(user.getId(), user.getTokenVersion());
+        return new AuthSession(UserDto.from(user), token);
+    }
+
+    @Transactional
+    public void logout(UUID userId) {
+        userRepository
+                .findById(userId)
+                .ifPresent(
+                        user -> {
+                            user.incrementTokenVersion();
+                            userRepository.save(user);
+                        });
     }
 
     @Transactional(readOnly = true)

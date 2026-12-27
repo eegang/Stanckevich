@@ -40,7 +40,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const response = await authApi.login({ email, password });
-      login(response.user, response.token);
+      login(response.user);
 
       const params = new URLSearchParams(location.search);
       const callbackUrl = params.get("callbackUrl");

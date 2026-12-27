@@ -23,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
@@ -174,6 +175,32 @@ class RequestServiceTest {
         assertThat(clientPage.data()).hasSize(1);
         assertThat(clientPage.data().get(0).internalNotes()).isNull();
         assertThat(clientPage.data().get(0).version()).isEqualTo(3L);
+    }
+
+    @Test
+    void getByIdReturns404ForForeignClientOrUnassignedTechnician() {
+        UUID reqId = UUID.randomUUID();
+        RepairRequest req =
+                buildRequest(
+                        reqId, UUID.randomUUID(), UUID.randomUUID(), RequestStatus.IN_PROGRESS);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(req));
+
+        UserPrincipal foreignClient = principal(UUID.randomUUID(), Role.CLIENT);
+        UserPrincipal foreignTech = principal(UUID.randomUUID(), Role.TECHNICIAN);
+
+        assertThatThrownBy(() -> requestService.getById(reqId, foreignClient))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(() -> requestService.getById(reqId, foreignTech))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.NOT_FOUND));
     }
 
     @Test
@@ -369,7 +396,7 @@ class RequestServiceTest {
     }
 
     @Test
-    void assignRejectsDoneRequestAndVersionMismatchPreservesPausedAndEmitsWebhooks() {
+    void assignRejectsDoneRequestMissingOrStaleVersionPreservesPausedAndEmitsWebhooks() {
         UUID reqId = UUID.randomUUID();
         UUID techId = UUID.randomUUID();
         UUID managerId = UUID.randomUUID();
@@ -379,7 +406,7 @@ class RequestServiceTest {
         assertThatThrownBy(
                         () ->
                                 requestService.assign(
-                                        reqId, new AssignTechnicianPayload(techId), tech))
+                                        reqId, new AssignTechnicianPayload(techId, 0L), tech))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
                         ex ->
@@ -390,6 +417,17 @@ class RequestServiceTest {
                 buildRequest(reqId, UUID.randomUUID(), techId, RequestStatus.DONE);
         doneRequest.setVersion(2L);
         when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(doneRequest));
+
+        // S10: missing version -> 422
+        assertThatThrownBy(
+                        () ->
+                                requestService.assign(
+                                        reqId, new AssignTechnicianPayload(techId), manager))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
 
         // M1: stale version -> 409 Conflict
         assertThatThrownBy(
@@ -422,7 +460,7 @@ class RequestServiceTest {
         when(userRepository.findByIdAndRoleAndActiveTrue(techId, Role.TECHNICIAN))
                 .thenReturn(Optional.of(newTech));
         when(userRepository.getReferenceById(managerId)).thenReturn(managerUser);
-        when(requestRepository.save(any(RepairRequest.class)))
+        when(requestRepository.saveAndFlush(any(RepairRequest.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
 
         RequestDto assigned =
@@ -436,13 +474,14 @@ class RequestServiceTest {
         User secondTech = user(newTechId, "Новый техник", Role.TECHNICIAN);
         RepairRequest pausedRequest =
                 buildRequest(reqId, UUID.randomUUID(), techId, RequestStatus.PAUSED);
+        pausedRequest.setVersion(1L);
 
         when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(pausedRequest));
         when(userRepository.findByIdAndRoleAndActiveTrue(newTechId, Role.TECHNICIAN))
                 .thenReturn(Optional.of(secondTech));
 
         RequestDto reassigned =
-                requestService.assign(reqId, new AssignTechnicianPayload(newTechId), manager);
+                requestService.assign(reqId, new AssignTechnicianPayload(newTechId, 1L), manager);
         assertThat(reassigned.status()).isEqualTo(RequestStatus.PAUSED);
         assertThat(reassigned.assignedTo()).isEqualTo(newTechId);
         verify(auditService)
@@ -458,7 +497,7 @@ class RequestServiceTest {
     }
 
     @Test
-    void patchTransitionsNewToInProgressOnAssignEnforcesVersionAndHidesAuditLogsFromClient() {
+    void patchEnforcesDoneGuardRequiredVersionAndHidesAuditLogsFromClient() {
         UUID reqId = UUID.randomUUID();
         UUID clientId = UUID.randomUUID();
         UUID techId = UUID.randomUUID();
@@ -476,7 +515,7 @@ class RequestServiceTest {
         when(userRepository.getReferenceById(managerId)).thenReturn(managerUser);
         when(userRepository.findByIdAndRoleAndActiveTrue(techId, Role.TECHNICIAN))
                 .thenReturn(Optional.of(techUser));
-        when(requestRepository.save(any(RepairRequest.class)))
+        when(requestRepository.saveAndFlush(any(RepairRequest.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
 
         RequestDto patchAssigned =
@@ -489,12 +528,24 @@ class RequestServiceTest {
         verify(webhookService).dispatchAfterCommit("technician_assigned", newRequest);
         verify(webhookService).dispatchAfterCommit("status_changed", newRequest);
 
-        // M1: PATCH with stale version -> 409 Conflict
+        // M1/S10: PATCH with null version -> 422; stale version -> 409 Conflict
         RepairRequest inProgressReq =
                 buildRequest(reqId, clientId, techId, RequestStatus.IN_PROGRESS);
         inProgressReq.setVersion(5L);
         inProgressReq.setInternalNotes("Секретная заметка");
         when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(inProgressReq));
+
+        assertThatThrownBy(
+                        () ->
+                                requestService.patch(
+                                        reqId,
+                                        new UpdateRequestPayload(null, null, "note"),
+                                        techPrincipal))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
 
         assertThatThrownBy(
                         () ->
@@ -512,7 +563,7 @@ class RequestServiceTest {
                         () ->
                                 requestService.patch(
                                         reqId,
-                                        new UpdateRequestPayload(null, null, "note"),
+                                        new UpdateRequestPayload(null, null, "note", null, 5L),
                                         clientPrincipal))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
@@ -537,20 +588,24 @@ class RequestServiceTest {
                         eq("Заявка «16K20» переведена в статус «На паузе»"),
                         eq(inProgressReq));
 
-        // PATCH cannot assign technician on DONE request
+        // S10: PATCH cannot modify DONE request (even internal_notes)
         RepairRequest doneReq = buildRequest(reqId, clientId, techId, RequestStatus.DONE);
+        doneReq.setVersion(6L);
         when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(doneReq));
         assertThatThrownBy(
                         () ->
                                 requestService.patch(
                                         reqId,
-                                        new UpdateRequestPayload(null, techId, null),
+                                        new UpdateRequestPayload(null, null, "late note", null, 6L),
                                         managerPrincipal))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
-                        ex ->
-                                assertThat(((ApiException) ex).getStatus())
-                                        .isEqualTo(HttpStatus.BAD_REQUEST));
+                        ex -> {
+                            ApiException apiEx = (ApiException) ex;
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            assertThat(apiEx.getDetail())
+                                    .isEqualTo("Cannot modify a completed request");
+                        });
 
         // getById masks internalNotes and omits auditLogs for CLIENT
         when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(inProgressReq));
@@ -594,6 +649,18 @@ class RequestServiceTest {
                         () ->
                                 requestService.updateStatus(
                                         reqId,
+                                        new UpdateStatusPayload(RequestStatus.DONE, null),
+                                        principal(techId, Role.TECHNICIAN)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
+
+        assertThatThrownBy(
+                        () ->
+                                requestService.updateStatus(
+                                        reqId,
                                         new UpdateStatusPayload(RequestStatus.DONE, null, 1L),
                                         principal(techId, Role.TECHNICIAN)))
                 .isInstanceOf(ApiException.class)
@@ -603,7 +670,7 @@ class RequestServiceTest {
                                         .isEqualTo(HttpStatus.CONFLICT));
 
         when(userRepository.getReferenceById(techId)).thenReturn(request.getAssignedTo());
-        when(requestRepository.save(any(RepairRequest.class)))
+        when(requestRepository.saveAndFlush(any(RepairRequest.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
 
         RequestDto updated =
@@ -615,7 +682,7 @@ class RequestServiceTest {
     }
 
     @Test
-    void replaceEnforcesVersionAndRoleAndDeleteCleansFilesFirst() {
+    void replaceEnforcesVersionDoneGuardAndRoleAndDeleteCleansFilesFirst() {
         UUID reqId = UUID.randomUUID();
         UUID clientId = UUID.randomUUID();
         UUID techId = UUID.randomUUID();
@@ -631,7 +698,7 @@ class RequestServiceTest {
         when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(request));
         when(userRepository.getReferenceById(managerId)).thenReturn(managerUser);
         when(userRepository.getReferenceById(techId)).thenReturn(techUser);
-        when(requestRepository.save(any(RepairRequest.class)))
+        when(requestRepository.saveAndFlush(any(RepairRequest.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
 
         assertThatThrownBy(
@@ -650,7 +717,7 @@ class RequestServiceTest {
                         () ->
                                 requestService.replace(
                                         reqId,
-                                        new ReplaceRequestPayload("Петров", "Поломка", null),
+                                        new ReplaceRequestPayload("Петров", "Поломка", null, 1L),
                                         clientPrincipal))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
@@ -664,7 +731,7 @@ class RequestServiceTest {
                                 requestService.replace(
                                         reqId,
                                         new ReplaceRequestPayload(
-                                                "Другой контакт", "Поломка", "Заметка"),
+                                                "Другой контакт", "Поломка", "Заметка", 1L),
                                         techPrincipal))
                 .isInstanceOf(ApiException.class)
                 .satisfies(
@@ -690,6 +757,22 @@ class RequestServiceTest {
         assertThat(replaced.contactPerson()).isEqualTo("Сидоров П.");
         assertThat(replaced.description()).isEqualTo("Замена подшипника");
         assertThat(replaced.internalNotes()).isEqualTo("Срочно");
+
+        // S10: PUT rejected on DONE request
+        RepairRequest doneReq = buildRequest(reqId, clientId, techId, RequestStatus.DONE);
+        doneReq.setVersion(2L);
+        when(requestRepository.findWithRelationsById(reqId)).thenReturn(Optional.of(doneReq));
+        assertThatThrownBy(
+                        () ->
+                                requestService.replace(
+                                        reqId,
+                                        new ReplaceRequestPayload("Петров", "Новое", null, 2L),
+                                        managerPrincipal))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.BAD_REQUEST));
 
         assertThatThrownBy(() -> requestService.delete(reqId, clientPrincipal))
                 .isInstanceOf(ApiException.class)
@@ -769,25 +852,54 @@ class RequestServiceTest {
     }
 
     @Test
-    void getReportAggregatesStatusesAndRejectsInvalidRange() {
+    void getReportRestrictsToManagerEnforces366DayCapAndUsesSqlLimit() {
         UUID managerId = UUID.randomUUID();
         UUID techId = UUID.randomUUID();
         UserPrincipal manager =
                 new UserPrincipal(managerId, "m@test.ru", "Менеджер", Role.MANAGER, true);
+        UserPrincipal client =
+                new UserPrincipal(UUID.randomUUID(), "c@test.ru", "Клиент", Role.CLIENT, true);
+        UserPrincipal tech =
+                new UserPrincipal(techId, "t@test.ru", "Техник", Role.TECHNICIAN, true);
 
         Instant from = Instant.parse("2026-12-01T00:00:00Z");
         Instant to = Instant.parse("2026-12-16T00:00:00Z");
 
+        // S5: Non-managers get 403
+        assertThatThrownBy(() -> requestService.getReport(from, to, client))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
+
+        assertThatThrownBy(() -> requestService.getReport(from, to, tech))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.FORBIDDEN));
+
         assertThatThrownBy(() -> requestService.getReport(to, from, manager))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Invalid date range");
+
+        // S5: Range > 366 days rejected with 400
+        Instant tooOld = Instant.parse("2024-01-01T00:00:00Z");
+        assertThatThrownBy(() -> requestService.getReport(tooOld, to, manager))
+                .isInstanceOf(ApiException.class)
+                .satisfies(
+                        ex ->
+                                assertThat(((ApiException) ex).getStatus())
+                                        .isEqualTo(HttpStatus.BAD_REQUEST));
 
         RepairRequest r1 =
                 buildRequest(
                         UUID.randomUUID(), UUID.randomUUID(), techId, RequestStatus.IN_PROGRESS);
         RepairRequest r2 =
                 buildRequest(UUID.randomUUID(), UUID.randomUUID(), techId, RequestStatus.DONE);
-        when(requestRepository.findAllByPeriod(from, to, null, null)).thenReturn(List.of(r1, r2));
+        when(requestRepository.findAllByPeriod(from, to, null, null, PageRequest.of(0, 1000)))
+                .thenReturn(List.of(r1, r2));
 
         PeriodReportDto report = requestService.getReport(from, to, manager);
 

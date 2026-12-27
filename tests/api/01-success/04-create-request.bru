@@ -7,11 +7,12 @@ meta {
 post {
   url: {{baseUrl}}/requests
   body: json
-  auth: bearer
+  auth: none
 }
 
-auth:bearer {
-  token: {{clientToken}}
+headers {
+  Cookie: stankevich_session={{clientSessionCookie}}; XSRF-TOKEN={{clientXsrfToken}}
+  X-XSRF-TOKEN: {{clientXsrfToken}}
 }
 
 body:json {
@@ -29,10 +30,12 @@ assert {
   res.body.id: isString
   res.body.status: eq new
   res.body.machine_name: eq Токарный станок 16К20
+  res.body.version: isNumber
 }
 
 script:post-response {
   if (res.status === 201) {
     bru.setEnvVar("createdRequestId", res.body.id);
+    bru.setEnvVar("createdRequestVersion", String(res.body.version));
   }
 }

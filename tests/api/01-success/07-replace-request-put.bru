@@ -7,18 +7,20 @@ meta {
 put {
   url: {{baseUrl}}/requests/{{createdRequestId}}
   body: json
-  auth: bearer
+  auth: none
 }
 
-auth:bearer {
-  token: {{managerToken}}
+headers {
+  Cookie: stankevich_session={{managerSessionCookie}}; XSRF-TOKEN={{managerXsrfToken}}
+  X-XSRF-TOKEN: {{managerXsrfToken}}
 }
 
 body:json {
   {
     "contact_person": "Сидоров Пётр",
     "description": "Полная диагностика коробки скоростей и замена подшипников",
-    "internal_notes": "Согласовано с цехом"
+    "internal_notes": "Согласовано с цехом",
+    "version": {{createdRequestVersion}}
   }
 }
 
@@ -27,4 +29,10 @@ assert {
   res.body.contact_person: eq Сидоров Пётр
   res.body.description: eq Полная диагностика коробки скоростей и замена подшипников
   res.body.internal_notes: eq Согласовано с цехом
+}
+
+script:post-response {
+  if (res.status === 200 && res.body && res.body.version !== undefined) {
+    bru.setEnvVar("createdRequestVersion", String(res.body.version));
+  }
 }

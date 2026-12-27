@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import ru.sfu.stankevich.domain.enums.Role;
+import ru.sfu.stankevich.validation.MaxUtf8Bytes;
 
 public record CreateUserPayload(
         @NotBlank(message = "Email is required")
@@ -13,6 +14,7 @@ public record CreateUserPayload(
                 String email,
         @NotBlank(message = "Password is required")
                 @Size(min = 6, max = 72, message = "Password must be between 6 and 72 characters")
+                @MaxUtf8Bytes(value = 72, message = "Password must be at most 72 UTF-8 bytes")
                 String password,
         @NotBlank(message = "Full name is required")
                 @Size(max = 150, message = "Full name is too long")

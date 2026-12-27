@@ -1,5 +1,6 @@
 package ru.sfu.stankevich.config;
 
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -7,6 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class AppProperties {
 
     private Jwt jwt = new Jwt();
+    private Csrf csrf = new Csrf();
     private Cors cors = new Cors();
     private Storage storage = new Storage();
     private Webhook webhook = new Webhook();
@@ -19,6 +21,14 @@ public class AppProperties {
 
     public void setJwt(Jwt jwt) {
         this.jwt = jwt;
+    }
+
+    public Csrf getCsrf() {
+        return csrf;
+    }
+
+    public void setCsrf(Csrf csrf) {
+        this.csrf = csrf;
     }
 
     public Cors getCors() {
@@ -63,7 +73,9 @@ public class AppProperties {
 
     public static class Jwt {
         private String secret;
-        private long expirationMinutes = 1440;
+        private long expirationMinutes = 120;
+        private String cookieName = "stankevich_session";
+        private boolean cookieSecure = true;
 
         public String getSecret() {
             return secret;
@@ -80,11 +92,38 @@ public class AppProperties {
         public void setExpirationMinutes(long expirationMinutes) {
             this.expirationMinutes = expirationMinutes;
         }
+
+        public String getCookieName() {
+            return cookieName;
+        }
+
+        public void setCookieName(String cookieName) {
+            this.cookieName = cookieName;
+        }
+
+        public boolean isCookieSecure() {
+            return cookieSecure;
+        }
+
+        public void setCookieSecure(boolean cookieSecure) {
+            this.cookieSecure = cookieSecure;
+        }
+    }
+
+    public static class Csrf {
+        private boolean enabled = true;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
     }
 
     public static class Cors {
-        private List<String> allowedOrigins =
-                List.of("http://localhost:5173", "http://127.0.0.1:5173");
+        private List<String> allowedOrigins = new ArrayList<>();
 
         public List<String> getAllowedOrigins() {
             return allowedOrigins;
@@ -110,6 +149,8 @@ public class AppProperties {
     public static class Webhook {
         private String url = "";
         private long timeoutMs = 3000;
+        private boolean requireHttps = false;
+        private String secret = "";
 
         public String getUrl() {
             return url;
@@ -125,6 +166,22 @@ public class AppProperties {
 
         public void setTimeoutMs(long timeoutMs) {
             this.timeoutMs = timeoutMs;
+        }
+
+        public boolean isRequireHttps() {
+            return requireHttps;
+        }
+
+        public void setRequireHttps(boolean requireHttps) {
+            this.requireHttps = requireHttps;
+        }
+
+        public String getSecret() {
+            return secret;
+        }
+
+        public void setSecret(String secret) {
+            this.secret = secret;
         }
     }
 
@@ -162,6 +219,9 @@ public class AppProperties {
         private boolean enabled = true;
         private int maxRequests = 20;
         private long windowSeconds = 60;
+        private boolean trustProxy = false;
+        private int emailMaxRequests = 10;
+        private int apiMaxRequests = 30;
 
         public boolean isEnabled() {
             return enabled;
@@ -185,6 +245,30 @@ public class AppProperties {
 
         public void setWindowSeconds(long windowSeconds) {
             this.windowSeconds = windowSeconds;
+        }
+
+        public boolean isTrustProxy() {
+            return trustProxy;
+        }
+
+        public void setTrustProxy(boolean trustProxy) {
+            this.trustProxy = trustProxy;
+        }
+
+        public int getEmailMaxRequests() {
+            return emailMaxRequests;
+        }
+
+        public void setEmailMaxRequests(int emailMaxRequests) {
+            this.emailMaxRequests = emailMaxRequests;
+        }
+
+        public int getApiMaxRequests() {
+            return apiMaxRequests;
+        }
+
+        public void setApiMaxRequests(int apiMaxRequests) {
+            this.apiMaxRequests = apiMaxRequests;
         }
     }
 }

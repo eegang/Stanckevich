@@ -30,10 +30,18 @@ import {
   formatAuditAction,
   formatDateTime,
   formatStatusLabel,
+  sanitizeDownloadFilename,
 } from "../shared/lib/utils";
 import { commentsApi, filesApi, requestsApi, usersApi } from "../services/api";
 import { useAuth } from "../features/auth/model/auth";
-import type { Attachment, AuditLog, Comment, RequestDetail, Status, User } from "../shared/types";
+import type {
+  Attachment,
+  AuditLog,
+  Comment,
+  RequestDetail,
+  Status,
+  TechnicianOption,
+} from "../shared/types";
 
 type Tab = "overview" | "comments" | "history";
 
@@ -119,7 +127,8 @@ function AttachmentCard({ attachment }: { attachment: Attachment }) {
     setDownloadError("");
     try {
       const blob = await filesApi.download(getAttachmentDownloadUrl(attachment));
-      triggerBlobDownload(blob, attachment.file_name);
+      const safeFileName = sanitizeDownloadFilename(attachment.file_name, attachment.file_type);
+      triggerBlobDownload(blob, safeFileName);
     } catch (error) {
       setDownloadError(extractApiError(error, "Не удалось скачать файл"));
     } finally {
@@ -206,7 +215,7 @@ export default function RequestDetailPage() {
   const [comments, setComments] = useState<Comment[]>([]);
   const [auditLog, setAuditLog] = useState<AuditLog[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [technicians, setTechnicians] = useState<User[]>([]);
+  const [technicians, setTechnicians] = useState<TechnicianOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [activeTab, setActiveTab] = useState<Tab>("overview");
@@ -248,7 +257,6 @@ export default function RequestDetailPage() {
         setAttachments(requestData.attachments ?? []);
         setInternalNotes(requestData.internal_notes ?? "");
       } catch (error: unknown) {
-        console.error(error);
         if (!options.silent) {
           setRequest(null);
           setComments([]);
@@ -279,8 +287,8 @@ export default function RequestDetailPage() {
           setTechnicians(techs);
         }
       })
-      .catch((error) => {
-        console.error(error);
+      .catch(() => {
+        // Ignore technician list load failure
       });
     return () => {
       cancelled = true;
@@ -292,11 +300,6 @@ export default function RequestDetailPage() {
       setActiveTab("overview");
     }
   }, [activeTab, isStaff]);
-
-  const activeTechnicians = useMemo(
-    () => technicians.filter((tech) => tech.is_active),
-    [technicians]
-  );
 
   const availableTransitions = useMemo(
     () => (request ? STATUS_TRANSITIONS[request.status] : []),
@@ -404,7 +407,7 @@ export default function RequestDetailPage() {
   };
 
   const handleSaveInternalNotes = async () => {
-    if (!isStaff || !request) return;
+    if (!isStaff || !request || request.status === "done") return;
     setNotesError("");
     setNotesSaved(false);
     setNotesSaving(true);
@@ -659,37 +662,50 @@ export default function RequestDetailPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <Textarea
-                  placeholder="Служебные заметки для менеджеров и техников..."
-                  value={internalNotes}
-                  onChange={(event) => {
-                    setInternalNotes(event.target.value);
-                    setNotesSaved(false);
-                  }}
-                  rows={3}
-                />
-                {notesError && (
-                  <div
-                    role="alert"
-                    className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
-                  >
-                    {notesError}
-                  </div>
+                {isDone ? (
+                  <>
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-700">
+                      {request.internal_notes || "Заметок нет"}
+                    </p>
+                    <p className="text-xs text-neutral-500">
+                      Заявка завершена — редактирование заметок недоступно.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Textarea
+                      placeholder="Служебные заметки для менеджеров и техников..."
+                      value={internalNotes}
+                      onChange={(event) => {
+                        setInternalNotes(event.target.value);
+                        setNotesSaved(false);
+                      }}
+                      rows={3}
+                    />
+                    {notesError && (
+                      <div
+                        role="alert"
+                        className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                      >
+                        {notesError}
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-emerald-700">
+                        {notesSaved ? "Заметки сохранены" : ""}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        loading={notesSaving}
+                        onClick={() => void handleSaveInternalNotes()}
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        Сохранить
+                      </Button>
+                    </div>
+                  </>
                 )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-emerald-700">
-                    {notesSaved ? "Заметки сохранены" : ""}
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    loading={notesSaving}
-                    onClick={() => void handleSaveInternalNotes()}
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    Сохранить
-                  </Button>
-                </div>
               </CardContent>
             </Card>
           )}
@@ -988,7 +1004,7 @@ export default function RequestDetailPage() {
           <Select
             label="Техник"
             placeholder="Выберите техника..."
-            options={activeTechnicians.map((tech) => ({
+            options={technicians.map((tech) => ({
               value: tech.id,
               label: tech.full_name,
             }))}

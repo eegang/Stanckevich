@@ -7,11 +7,12 @@ meta {
 delete {
   url: {{baseUrl}}/requests/bbbb3333-3333-3333-3333-333333333333
   body: none
-  auth: bearer
+  auth: none
 }
 
-auth:bearer {
-  token: {{clientToken}}
+headers {
+  Cookie: stankevich_session={{clientSessionCookie}}; XSRF-TOKEN={{clientXsrfToken}}
+  X-XSRF-TOKEN: {{clientXsrfToken}}
 }
 
 assert {

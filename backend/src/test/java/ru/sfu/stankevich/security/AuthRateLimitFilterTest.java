@@ -4,126 +4,178 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import ru.sfu.stankevich.config.AppProperties;
+import ru.sfu.stankevich.domain.enums.Role;
 
 class AuthRateLimitFilterTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
-    void blocksLoginAndRegisterAfterExceedingWindowLimitAndReturns429WithRetryAfter()
-            throws Exception {
+    void ignoresSpoofedXForwardedForWhenTrustProxyFalseAndUsesRightmostWhenTrue() throws Exception {
         MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(true, 2, 60, objectMapper, clock);
+        AuthRateLimitFilter directFilter =
+                new AuthRateLimitFilter(true, false, 1, 10, 30, 60, objectMapper, clock);
+
+        MockHttpServletRequest spoof1 =
+                postJson("/auth/login", "10.0.0.1", "{\"email\":\"a@test.com\"}");
+        spoof1.addHeader("X-Forwarded-For", "198.51.100.1");
+        spoof1.addHeader("X-Real-IP", "198.51.100.2");
+        directFilter.doFilter(spoof1, new MockHttpServletResponse(), new MockFilterChain());
+
+        // Different spoofed headers from same remoteAddr still hit the limit
+        MockHttpServletRequest spoof2 =
+                postJson("/auth/login", "10.0.0.1", "{\"email\":\"b@test.com\"}");
+        spoof2.addHeader("X-Forwarded-For", "198.51.100.99");
+        spoof2.addHeader("X-Real-IP", "198.51.100.98");
+        MockHttpServletResponse blocked = new MockHttpServletResponse();
+        directFilter.doFilter(spoof2, blocked, new MockFilterChain());
+        assertThat(blocked.getStatus()).isEqualTo(429);
+
+        // With trustProxy=true, rightmost X-Forwarded-For is trusted (ignoring leftmost spoofed IP)
+        AuthRateLimitFilter proxyFilter =
+                new AuthRateLimitFilter(true, true, 1, 10, 30, 60, objectMapper, clock);
+        MockHttpServletRequest xff1 =
+                postJson("/auth/login", "172.18.0.5", "{\"email\":\"c@test.com\"}");
+        xff1.addHeader("X-Forwarded-For", "1.2.3.4, 203.0.113.7");
+        proxyFilter.doFilter(xff1, new MockHttpServletResponse(), new MockFilterChain());
+
+        MockHttpServletRequest xff2 =
+                postJson("/auth/login", "172.18.0.5", "{\"email\":\"d@test.com\"}");
+        xff2.addHeader("X-Forwarded-For", "5.6.7.8, 203.0.113.7");
+        MockHttpServletResponse proxyBlocked = new MockHttpServletResponse();
+        proxyFilter.doFilter(xff2, proxyBlocked, new MockFilterChain());
+        assertThat(proxyBlocked.getStatus()).isEqualTo(429);
+        assertThat(proxyBlocked.getHeader("Retry-After")).isEqualTo("60");
+        JsonNode body = objectMapper.readTree(proxyBlocked.getContentAsString());
+        assertThat(body.get("status").asInt()).isEqualTo(429);
+    }
+
+    @Test
+    void enforcesPerEmailLimitAcrossDifferentIpsAndPreservesRequestBody() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+        AuthRateLimitFilter filter =
+                new AuthRateLimitFilter(true, true, 20, 2, 30, 60, objectMapper, clock);
 
         for (int i = 0; i < 2; i++) {
-            MockHttpServletRequest req = postRequest("/auth/login", "10.0.0.1");
-            MockHttpServletResponse res = new MockHttpServletResponse();
+            MockHttpServletRequest req =
+                    postJson(
+                            "/auth/login",
+                            "172.18.0.5",
+                            "{\"email\":\"Manager@Test.com\",\"password\":\"x\"}");
+            req.addHeader("X-Real-IP", "203.0.113." + (10 + i));
             MockFilterChain chain = new MockFilterChain();
+            MockHttpServletResponse res = new MockHttpServletResponse();
             filter.doFilter(req, res, chain);
             assertThat(res.getStatus()).isEqualTo(200);
             assertThat(chain.getRequest()).isNotNull();
+            // Verify downstream still receives the full JSON payload
+            String downstreamBody =
+                    new String(
+                            chain.getRequest().getInputStream().readAllBytes(),
+                            StandardCharsets.UTF_8);
+            assertThat(downstreamBody).contains("Manager@Test.com");
         }
 
-        MockHttpServletRequest blockedReq = postRequest("/auth/login", "10.0.0.1");
-        MockHttpServletResponse blockedRes = new MockHttpServletResponse();
-        MockFilterChain blockedChain = new MockFilterChain();
-        filter.doFilter(blockedReq, blockedRes, blockedChain);
-
-        assertThat(blockedRes.getStatus()).isEqualTo(429);
-        assertThat(blockedRes.getHeader("Retry-After")).isEqualTo("60");
-        assertThat(blockedRes.getContentType()).startsWith("application/problem+json");
-        assertThat(blockedChain.getRequest()).isNull();
-
-        JsonNode body = objectMapper.readTree(blockedRes.getContentAsString());
-        assertThat(body.get("status").asInt()).isEqualTo(429);
-        assertThat(body.get("detail").asText()).contains("Too many requests");
-
-        // Different path (/auth/register) has its own bucket
-        MockHttpServletRequest regReq = postRequest("/auth/register", "10.0.0.1");
-        MockHttpServletResponse regRes = new MockHttpServletResponse();
-        MockFilterChain regChain = new MockFilterChain();
-        filter.doFilter(regReq, regRes, regChain);
-        assertThat(regRes.getStatus()).isEqualTo(200);
-        assertThat(regChain.getRequest()).isNotNull();
+        // 3rd attempt from a brand-new IP for the same email is blocked
+        MockHttpServletRequest third =
+                postJson("/auth/login", "172.18.0.5", "{\"email\":\"manager@test.com\"}");
+        third.addHeader("X-Real-IP", "203.0.113.99");
+        MockHttpServletResponse res3 = new MockHttpServletResponse();
+        filter.doFilter(third, res3, new MockFilterChain());
+        assertThat(res3.getStatus()).isEqualTo(429);
     }
 
     @Test
-    void resetsCounterAndCleansExpiredBucketsAfterWindowElapses() throws Exception {
+    void enforcesPerUserRateLimitOnCreateRequestAndUpload() throws Exception {
         MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(true, 1, 30, objectMapper, clock);
+        AuthRateLimitFilter filter =
+                new AuthRateLimitFilter(true, false, 20, 10, 2, 60, objectMapper, clock);
 
-        MockHttpServletRequest req1 = postRequest("/auth/login", "192.168.1.10");
-        filter.doFilter(req1, new MockHttpServletResponse(), new MockFilterChain());
+        UserPrincipal principal =
+                new UserPrincipal(UUID.randomUUID(), "c@test.com", "Client", Role.CLIENT, true);
+        SecurityContextHolder.getContext()
+                .setAuthentication(
+                        new UsernamePasswordAuthenticationToken(
+                                principal, null, principal.getAuthorities()));
 
-        MockHttpServletRequest req2 = postRequest("/auth/login", "192.168.1.10");
-        MockHttpServletResponse blocked = new MockHttpServletResponse();
-        filter.doFilter(req2, blocked, new MockFilterChain());
-        assertThat(blocked.getStatus()).isEqualTo(429);
+        for (int i = 0; i < 2; i++) {
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(postJson("/requests", "10.0.0.1", "{}"), res, new MockFilterChain());
+            assertThat(res.getStatus()).isEqualTo(200);
+        }
+
+        MockHttpServletResponse blockedCreate = new MockHttpServletResponse();
+        filter.doFilter(
+                postJson("/requests", "10.0.0.1", "{}"), blockedCreate, new MockFilterChain());
+        assertThat(blockedCreate.getStatus()).isEqualTo(429);
+
+        // Upload has its own per-user bucket
+        MockHttpServletResponse uploadRes = new MockHttpServletResponse();
+        filter.doFilter(
+                postJson("/requests/" + UUID.randomUUID() + "/upload", "10.0.0.1", ""),
+                uploadRes,
+                new MockFilterChain());
+        assertThat(uploadRes.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void cleansExpiredBucketsAndRespectsDisabledFlag() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+        AuthRateLimitFilter filter =
+                new AuthRateLimitFilter(true, false, 1, 10, 30, 30, objectMapper, clock);
+
+        filter.doFilter(
+                postJson("/auth/register", "192.168.1.10", "{}"),
+                new MockHttpServletResponse(),
+                new MockFilterChain());
         assertThat(filter.getBucketCount()).isEqualTo(1);
 
-        // Advance past window — old bucket expires and is cleaned up
         clock.advanceSeconds(31);
 
-        MockHttpServletRequest otherIp = postRequest("/auth/login", "192.168.1.20");
-        MockHttpServletResponse otherRes = new MockHttpServletResponse();
-        filter.doFilter(otherIp, otherRes, new MockFilterChain());
-        assertThat(otherRes.getStatus()).isEqualTo(200);
+        MockHttpServletResponse nextRes = new MockHttpServletResponse();
+        filter.doFilter(
+                postJson("/auth/register", "192.168.1.20", "{}"), nextRes, new MockFilterChain());
+        assertThat(nextRes.getStatus()).isEqualTo(200);
         assertThat(filter.getBucketCount()).isEqualTo(1);
-    }
 
-    @Test
-    void respectsXForwardedForAndIgnoresNonAuthOrDisabledRequests() throws Exception {
-        MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(true, 1, 60, objectMapper, clock);
-
-        MockHttpServletRequest forwarded1 = postRequest("/auth/register", "127.0.0.1");
-        forwarded1.addHeader("X-Forwarded-For", "203.0.113.5, 10.0.0.1");
-        filter.doFilter(forwarded1, new MockHttpServletResponse(), new MockFilterChain());
-
-        MockHttpServletRequest forwarded2 = postRequest("/auth/register", "127.0.0.1");
-        forwarded2.addHeader("X-Forwarded-For", "203.0.113.5, 10.0.0.2");
-        MockHttpServletResponse res2 = new MockHttpServletResponse();
-        filter.doFilter(forwarded2, res2, new MockFilterChain());
-        assertThat(res2.getStatus()).isEqualTo(429);
-
-        // GET /auth/me or POST /requests is never rate-limited
-        MockHttpServletRequest getMe = new MockHttpServletRequest("GET", "/api/auth/me");
-        getMe.setContextPath("/api");
-        getMe.setServletPath("/auth/me");
-        MockHttpServletResponse getMeRes = new MockHttpServletResponse();
-        MockFilterChain getMeChain = new MockFilterChain();
-        filter.doFilter(getMe, getMeRes, getMeChain);
-        assertThat(getMeChain.getRequest()).isNotNull();
-
-        // Disabled via AppProperties allows unlimited requests
         AppProperties properties = new AppProperties();
         properties.getRateLimit().setEnabled(false);
-        properties.getRateLimit().setMaxRequests(1);
         AuthRateLimitFilter disabledFilter = new AuthRateLimitFilter(properties, objectMapper);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 3; i++) {
             MockHttpServletResponse res = new MockHttpServletResponse();
-            MockFilterChain chain = new MockFilterChain();
-            disabledFilter.doFilter(postRequest("/auth/login", "10.0.0.5"), res, chain);
+            disabledFilter.doFilter(
+                    postJson("/auth/login", "10.0.0.5", "{}"), res, new MockFilterChain());
             assertThat(res.getStatus()).isEqualTo(200);
-            assertThat(chain.getRequest()).isNotNull();
         }
     }
 
-    private MockHttpServletRequest postRequest(String servletPath, String remoteAddr) {
+    private MockHttpServletRequest postJson(String servletPath, String remoteAddr, String json) {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api" + servletPath);
         req.setContextPath("/api");
         req.setServletPath(servletPath);
         req.setRemoteAddr(remoteAddr);
+        req.setContentType("application/json");
+        req.setContent(json.getBytes(StandardCharsets.UTF_8));
         return req;
     }
 

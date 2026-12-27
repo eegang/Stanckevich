@@ -24,6 +24,7 @@ import ru.sfu.stankevich.config.AppProperties;
 public final class JwtService {
 
     private static final int MIN_SECRET_BYTES = 32;
+    private static final String TOKEN_VERSION_CLAIM = "ver";
 
     private static final Set<String> KNOWN_INSECURE_SECRETS =
             Set.of(
@@ -43,6 +44,8 @@ public final class JwtService {
     private final SecretKey signingKey;
     private final long expirationMinutes;
 
+    public record TokenClaims(UUID userId, int tokenVersion) {}
+
     public JwtService(AppProperties properties) {
         this(properties, null);
     }
@@ -56,17 +59,25 @@ public final class JwtService {
     }
 
     public String generateToken(UUID userId) {
+        return generateToken(userId, 0);
+    }
+
+    public String generateToken(UUID userId, int tokenVersion) {
         Instant now = Instant.now();
         Instant expiresAt = now.plus(expirationMinutes, ChronoUnit.MINUTES);
         return Jwts.builder()
                 .subject(userId.toString())
+                .claim(TOKEN_VERSION_CLAIM, tokenVersion)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
                 .signWith(signingKey)
                 .compact();
     }
 
-    public Optional<UUID> extractUserId(String token) {
+    public Optional<TokenClaims> extractClaims(String token) {
+        if (token == null || token.isBlank()) {
+            return Optional.empty();
+        }
         try {
             Claims claims =
                     Jwts.parser()
@@ -78,10 +89,22 @@ public final class JwtService {
             if (sub == null || sub.isBlank()) {
                 return Optional.empty();
             }
-            return Optional.of(UUID.fromString(sub));
+            Object verObj = claims.get(TOKEN_VERSION_CLAIM);
+            if (!(verObj instanceof Number verNumber)) {
+                return Optional.empty();
+            }
+            int tokenVersion = verNumber.intValue();
+            if (tokenVersion < 0) {
+                return Optional.empty();
+            }
+            return Optional.of(new TokenClaims(UUID.fromString(sub), tokenVersion));
         } catch (JwtException | IllegalArgumentException ex) {
             return Optional.empty();
         }
+    }
+
+    public Optional<UUID> extractUserId(String token) {
+        return extractClaims(token).map(TokenClaims::userId);
     }
 
     private static void validateSecret(String secret, Environment environment) {

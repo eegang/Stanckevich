@@ -168,6 +168,7 @@ jobs:
           POSTGRES_PASSWORD: ci-compose-check-password
           JWT_SECRET: ci-9f8e7d6c5b4a3210fedcba9876543210abcdef123456
           SPRING_PROFILES_ACTIVE: dev
+          JWT_COOKIE_SECURE: "false"
           RATE_LIMIT_ENABLED: "false"
         run: |
           cp .env.example .env
@@ -175,11 +176,12 @@ jobs:
             echo "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}"
             echo "JWT_SECRET=${JWT_SECRET}"
             echo "SPRING_PROFILES_ACTIVE=dev"
+            echo "JWT_COOKIE_SECURE=false"
             echo "RATE_LIMIT_ENABLED=false"
           } >> .env
           docker compose config -q
-          docker compose up -d --build --wait postgres backend
-          curl -fsS http://localhost:8080/api/health
+          docker compose up -d --build --wait postgres backend frontend
+          curl -fsS http://localhost:5173/api/health
           npm ci
           npm run test:api
 

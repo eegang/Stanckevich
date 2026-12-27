@@ -1,0 +1,20 @@
+meta {
+  name: 05 - Logout Client (204)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/auth/logout
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: stankevich_session={{clientSessionCookie}}; XSRF-TOKEN={{clientXsrfToken}}
+  X-XSRF-TOKEN: {{clientXsrfToken}}
+}
+
+assert {
+  res.status: eq 204
+}

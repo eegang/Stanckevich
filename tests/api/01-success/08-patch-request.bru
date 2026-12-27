@@ -7,16 +7,18 @@ meta {
 patch {
   url: {{baseUrl}}/requests/{{createdRequestId}}
   body: json
-  auth: bearer
+  auth: none
 }
 
-auth:bearer {
-  token: {{managerToken}}
+headers {
+  Cookie: stankevich_session={{managerSessionCookie}}; XSRF-TOKEN={{managerXsrfToken}}
+  X-XSRF-TOKEN: {{managerXsrfToken}}
 }
 
 body:json {
   {
-    "internal_notes": "Обновлено через PATCH"
+    "internal_notes": "Обновлено через PATCH",
+    "version": {{createdRequestVersion}}
   }
 }
 

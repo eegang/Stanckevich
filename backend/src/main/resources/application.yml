@@ -39,26 +39,37 @@ spring:
 
 springdoc:
   api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
     path: /v3/api-docs
   swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}
     path: /swagger-ui.html
 
 app:
   jwt:
     secret: ${JWT_SECRET:}
     expiration-minutes: ${JWT_EXPIRATION_MINUTES:120}
+    cookie-name: ${JWT_COOKIE_NAME:stankevich_session}
+    cookie-secure: ${JWT_COOKIE_SECURE:true}
+  csrf:
+    enabled: ${CSRF_ENABLED:true}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
   storage:
     upload-dir: ${UPLOAD_DIR:./uploads}
   webhook:
     url: ${WEBHOOK_URL:}
     timeout-ms: ${WEBHOOK_TIMEOUT_MS:3000}
+    require-https: ${WEBHOOK_REQUIRE_HTTPS:false}
+    secret: ${WEBHOOK_SECRET:}
   bootstrap:
     manager-email: ${BOOTSTRAP_MANAGER_EMAIL:}
     manager-password: ${BOOTSTRAP_MANAGER_PASSWORD:}
     manager-full-name: ${BOOTSTRAP_MANAGER_FULL_NAME:Системный администратор}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
+    trust-proxy: ${RATE_LIMIT_TRUST_PROXY:false}
     max-requests: ${RATE_LIMIT_MAX_REQUESTS:20}
+    email-max-requests: ${RATE_LIMIT_EMAIL_MAX_REQUESTS:10}
+    api-max-requests: ${RATE_LIMIT_API_MAX_REQUESTS:30}
     window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}

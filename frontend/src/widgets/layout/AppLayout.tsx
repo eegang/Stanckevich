@@ -13,6 +13,7 @@ import {
 import { NotificationBell } from "../../shared/ui/NotificationBell";
 import { ROLE_LABEL } from "../../shared/lib/constants";
 import { cn } from "../../shared/lib/utils";
+import { authApi } from "../../services/api";
 import { useAuth } from "../../features/auth/model/auth";
 
 type NavItem = {
@@ -50,9 +51,10 @@ export function AppLayout({ children }: { children?: ReactNode }) {
     return <>{children ?? <Outlet />}</>;
   }
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await authApi.logout().catch(() => {});
     logout();
-    navigate("/login");
+    navigate("/login", { replace: true });
   };
 
   return (
@@ -103,7 +105,8 @@ export function AppLayout({ children }: { children?: ReactNode }) {
             <p className="text-xs text-neutral-500 truncate">{user.email}</p>
           </div>
           <button
-            onClick={handleLogout}
+            type="button"
+            onClick={() => void handleLogout()}
             className="flex items-center gap-2 px-3 py-2 text-sm text-neutral-500 hover:text-red-600 transition-colors w-full rounded-lg hover:bg-red-50"
           >
             <LogOut className="h-4 w-4" />

@@ -1,5 +1,5 @@
 meta {
-  name: 02 - Unauthorized Invalid JWT (401)
+  name: 02 - Unauthorized Invalid Cookie JWT (401)
   type: http
   seq: 2
 }
@@ -7,11 +7,11 @@ meta {
 get {
   url: {{baseUrl}}/auth/me
   body: none
-  auth: bearer
+  auth: none
 }
 
-auth:bearer {
-  token: invalid.jwt.token
+headers {
+  Cookie: stankevich_session=invalid.jwt.token
 }
 
 assert {

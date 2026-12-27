@@ -1,6 +1,7 @@
 package ru.sfu.stankevich.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import ru.sfu.stankevich.domain.AuditLog;
 import ru.sfu.stankevich.domain.Comment;
@@ -46,6 +48,8 @@ class DevSeedRunnerTest {
 
     @BeforeEach
     void setUp() {
+        MockEnvironment devEnv = new MockEnvironment();
+        devEnv.setActiveProfiles("dev");
         runner =
                 new DevSeedRunner(
                         userRepository,
@@ -54,7 +58,8 @@ class DevSeedRunnerTest {
                         commentRepository,
                         auditLogRepository,
                         notificationRepository,
-                        passwordEncoder);
+                        passwordEncoder,
+                        devEnv);
     }
 
     @Test
@@ -126,6 +131,27 @@ class DevSeedRunnerTest {
         verify(machineRepository, times(3)).save(machineCaptor.capture());
         assertThat(machineCaptor.getAllValues())
                 .allSatisfy(m -> assertThat(m.getOwner().getId()).isEqualTo(customClient2Id));
+    }
+
+    @Test
+    void refusesToExecuteWhenProdProfileIsActive() {
+        MockEnvironment prodEnv = new MockEnvironment();
+        prodEnv.setActiveProfiles("dev", "prod");
+        DevSeedRunner prodRunner =
+                new DevSeedRunner(
+                        userRepository,
+                        machineRepository,
+                        requestRepository,
+                        commentRepository,
+                        auditLogRepository,
+                        notificationRepository,
+                        passwordEncoder,
+                        prodEnv);
+
+        assertThatThrownBy(() -> prodRunner.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("prod profile");
+        verify(userRepository, never()).save(any());
     }
 
     private User buildUser(UUID id, String email, Role role) {

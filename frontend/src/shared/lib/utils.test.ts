@@ -13,6 +13,7 @@ import {
   formatStatusLabel,
   getPaginationItems,
   getSafeCallbackUrl,
+  sanitizeDownloadFilename,
 } from "./utils";
 
 describe("utils", () => {
@@ -133,5 +134,15 @@ describe("utils", () => {
     expect(new Date(startIso).getHours()).toBe(0);
     expect(new Date(endIso).getHours()).toBe(23);
     expect(new Date(endIso).getMilliseconds()).toBe(999);
+  });
+
+  it("sanitizes download filenames strictly by MIME extension", () => {
+    expect(sanitizeDownloadFilename("акт_осмотра.html", "application/pdf")).toBe("акт_осмотра.pdf");
+    expect(sanitizeDownloadFilename("evil.pdf.svg", "application/pdf")).toBe("evil.pdf");
+    expect(sanitizeDownloadFilename("../../secret.exe", "image/png")).toBe("secret.png");
+    expect(sanitizeDownloadFilename("photo", "image/jpeg")).toBe("photo.jpg");
+    expect(sanitizeDownloadFilename("...", "image/webp")).toBe("attachment.webp");
+    expect(sanitizeDownloadFilename("notes.txt", "text/plain")).toBe("notes.txt");
+    expect(sanitizeDownloadFilename("", "application/octet-stream")).toBe("attachment");
   });
 });

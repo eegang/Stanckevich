@@ -1,6 +1,15 @@
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:true}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:true}
+
 app:
   jwt:
     secret: ${JWT_SECRET:stankevich-dev-only-secret-key-at-least-32-bytes-long}
+    cookie-secure: ${JWT_COOKIE_SECURE:false}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 
 logging:
   level:

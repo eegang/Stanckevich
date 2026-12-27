@@ -41,7 +41,6 @@ export default function ManagerUsersPage() {
       const data = await usersApi.getAll();
       setUsers(data);
     } catch (error) {
-      console.error(error);
       setLoadError(extractApiError(error, "Не удалось загрузить список пользователей"));
     } finally {
       setLoading(false);

@@ -32,26 +32,31 @@ describe("API Adapters", () => {
     await expect(adapter.patch("/items/1", { name: "y" })).resolves.toEqual({ updated: true });
   });
 
-  it("AuthApiAdapter calls expected auth endpoints and propagates errors", async () => {
+  it("AuthApiAdapter calls expected auth endpoints including logout and propagates errors", async () => {
     const http = createMockHttp();
     const auth = new AuthApiAdapter(http);
-    http.post.mockResolvedValueOnce({ token: "jwt" });
+    const demoUser = { id: "u1", email: "a@b.c", full_name: "Test", role: "client" };
+    http.post.mockResolvedValueOnce({ user: demoUser });
     http.get.mockRejectedValueOnce(new Error("401"));
 
     await expect(auth.login({ email: "a@b.c", password: "123" })).resolves.toEqual({
-      token: "jwt",
+      user: demoUser,
     });
     expect(http.post).toHaveBeenCalledWith("/auth/login", { email: "a@b.c", password: "123" });
 
-    http.post.mockResolvedValueOnce({ token: "jwt2" });
+    http.post.mockResolvedValueOnce({ user: demoUser });
     await expect(
       auth.register({ email: "b@b.c", password: "123", full_name: "Test" })
-    ).resolves.toEqual({ token: "jwt2" });
+    ).resolves.toEqual({ user: demoUser });
     expect(http.post).toHaveBeenCalledWith("/auth/register", {
       email: "b@b.c",
       password: "123",
       full_name: "Test",
     });
+
+    http.post.mockResolvedValueOnce(undefined);
+    await expect(auth.logout()).resolves.toBeUndefined();
+    expect(http.post).toHaveBeenCalledWith("/auth/logout");
 
     await expect(auth.getMe()).rejects.toThrow("401");
   });
@@ -81,11 +86,9 @@ describe("API Adapters", () => {
     expect(http.get).toHaveBeenCalledWith("/requests/workload");
     await requests.update("r1", { internal_notes: "note", version: 2 });
     await requests.updateStatus("r1", { status: "paused", comment: "wait", version: 2 });
-    await requests.assign("r1", "t1");
     await requests.assign("r1", "t1", 3);
     await requests.getStats({ filter_type: "client" });
 
-    expect(http.post).toHaveBeenCalledWith("/requests/r1/assign", { technician_id: "t1" });
     expect(http.post).toHaveBeenCalledWith("/requests/r1/assign", {
       technician_id: "t1",
       version: 3,

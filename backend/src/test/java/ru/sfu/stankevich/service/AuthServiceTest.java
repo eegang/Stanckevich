@@ -21,7 +21,6 @@ import ru.sfu.stankevich.domain.enums.Role;
 import ru.sfu.stankevich.error.ApiException;
 import ru.sfu.stankevich.repository.UserRepository;
 import ru.sfu.stankevich.security.JwtService;
-import ru.sfu.stankevich.web.dto.AuthResponse;
 import ru.sfu.stankevich.web.dto.LoginRequest;
 import ru.sfu.stankevich.web.dto.RegisterRequest;
 import ru.sfu.stankevich.web.dto.UserDto;
@@ -41,7 +40,7 @@ class AuthServiceTest {
     }
 
     @Test
-    void registerNormalizesEmailForcesClientRoleAndReturnsToken() {
+    void registerNormalizesEmailForcesClientRoleAndReturnsSession() {
         RegisterRequest payload =
                 new RegisterRequest(
                         "  Client.New@Test.COM ",
@@ -60,9 +59,9 @@ class AuthServiceTest {
                             u.setId(createdId);
                             return u;
                         });
-        when(jwtService.generateToken(createdId)).thenReturn("jwt-token");
+        when(jwtService.generateToken(createdId, 0)).thenReturn("jwt-token");
 
-        AuthResponse response = authService.register(payload);
+        AuthService.AuthSession session = authService.register(payload);
 
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
         verify(userRepository).save(captor.capture());
@@ -73,8 +72,8 @@ class AuthServiceTest {
         assertThat(saved.getPhone()).isNull();
         assertThat(saved.getRole()).isEqualTo(Role.CLIENT);
         assertThat(saved.isActive()).isTrue();
-        assertThat(response.token()).isEqualTo("jwt-token");
-        assertThat(response.user().role()).isEqualTo(Role.CLIENT);
+        assertThat(session.token()).isEqualTo("jwt-token");
+        assertThat(session.user().role()).isEqualTo(Role.CLIENT);
     }
 
     @Test
@@ -100,22 +99,23 @@ class AuthServiceTest {
     }
 
     @Test
-    void loginSucceedsForActiveUserWithValidPassword() {
+    void loginSucceedsForActiveUserWithValidPasswordAndTokenVersion() {
         UUID userId = UUID.randomUUID();
         User user = buildUser(userId, "manager@test.com", "$2a$10$hash", Role.MANAGER, true);
+        user.setTokenVersion(2);
         when(userRepository.findByEmail("manager@test.com")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("password123", "$2a$10$hash")).thenReturn(true);
-        when(jwtService.generateToken(userId)).thenReturn("jwt-ok");
+        when(jwtService.generateToken(userId, 2)).thenReturn("jwt-ok");
 
-        AuthResponse response =
+        AuthService.AuthSession session =
                 authService.login(new LoginRequest(" MANAGER@Test.com ", "password123"));
 
-        assertThat(response.token()).isEqualTo("jwt-ok");
-        assertThat(response.user().email()).isEqualTo("manager@test.com");
+        assertThat(session.token()).isEqualTo("jwt-ok");
+        assertThat(session.user().email()).isEqualTo("manager@test.com");
     }
 
     @Test
-    void loginRejectsWrongPasswordAndUnknownEmail() {
+    void loginRejectsWrongPasswordAndUnknownEmailWithDummyHash() {
         when(userRepository.findByEmail("missing@test.com")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> authService.login(new LoginRequest("missing@test.com", "pass")))
                 .isInstanceOf(ApiException.class)
@@ -140,7 +140,7 @@ class AuthServiceTest {
     }
 
     @Test
-    void loginRejectsDisabledAccountWithForbidden() {
+    void loginRejectsDisabledAccountWithUnifiedUnauthorized() {
         User disabled = buildUser(UUID.randomUUID(), "off@test.com", "hash", Role.CLIENT, false);
         when(userRepository.findByEmail("off@test.com")).thenReturn(Optional.of(disabled));
         when(passwordEncoder.matches("password123", "hash")).thenReturn(true);
@@ -150,9 +150,22 @@ class AuthServiceTest {
                 .satisfies(
                         ex -> {
                             ApiException apiEx = (ApiException) ex;
-                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
-                            assertThat(apiEx.getDetail()).isEqualTo("User account is disabled");
+                            assertThat(apiEx.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+                            assertThat(apiEx.getDetail()).isEqualTo("Invalid credentials");
                         });
+    }
+
+    @Test
+    void logoutIncrementsTokenVersionToRevokeSessions() {
+        UUID userId = UUID.randomUUID();
+        User user = buildUser(userId, "u@test.com", "hash", Role.CLIENT, true);
+        user.setTokenVersion(1);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+
+        authService.logout(userId);
+
+        assertThat(user.getTokenVersion()).isEqualTo(2);
+        verify(userRepository).save(user);
     }
 
     @Test

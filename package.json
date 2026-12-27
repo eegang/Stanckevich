@@ -31,7 +31,7 @@
     "db:restore:verify": "./scripts/restore_verify.sh",
     "api:lint": "redocly lint docs/api/openapi.yaml",
     "api:mock": "prism mock docs/api/openapi.yaml -p 4010",
-    "test:api": "cd tests/api && bru run --env local",
+    "test:api": "cd tests/api && bru run --env local --disable-cookies",
     "build": "npm --prefix frontend run build",
     "start": "docker compose up -d --build"
   },

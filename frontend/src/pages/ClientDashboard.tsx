@@ -25,13 +25,12 @@ export default function ClientDashboard() {
     setLoadError("");
     try {
       const [statsResponse, requestsResponse] = await Promise.all([
-        requestsApi.getStats({ filter_id: user.id, filter_type: "client" }),
-        requestsApi.getAll({ client_id: user.id, page: 1, limit: 5 }),
+        requestsApi.getStats(),
+        requestsApi.getAll({ page: 1, limit: 5 }),
       ]);
       setStats(statsResponse);
       setRecent(requestsResponse.data);
     } catch (error) {
-      console.error(error);
       setLoadError(extractApiError(error, "Не удалось загрузить данные дашборда"));
     } finally {
       setLoading(false);

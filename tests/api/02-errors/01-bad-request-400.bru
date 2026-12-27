@@ -7,11 +7,11 @@ meta {
 get {
   url: {{baseUrl}}/requests?sort=password_hash
   body: none
-  auth: bearer
+  auth: none
 }
 
-auth:bearer {
-  token: {{managerToken}}
+headers {
+  Cookie: stankevich_session={{managerSessionCookie}}; XSRF-TOKEN={{managerXsrfToken}}
 }
 
 assert {

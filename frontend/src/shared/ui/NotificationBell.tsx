@@ -47,8 +47,8 @@ export function NotificationBell() {
       const items = await notificationsApi.getAll();
       setNotifications(items);
       setUnreadCount(items.filter((item) => !item.is_read).length);
-    } catch (error) {
-      console.error(error);
+    } catch {
+      // Ignore transient notification fetch failures
     } finally {
       setIsLoading(false);
     }
@@ -61,8 +61,8 @@ export function NotificationBell() {
       if (typeof count === "number") {
         setUnreadCount(count);
       }
-    } catch (error) {
-      console.error(error);
+    } catch {
+      // Ignore transient background poll errors
     }
   }, []);
 
@@ -107,8 +107,8 @@ export function NotificationBell() {
         const updated = await notificationsApi.markRead(notification.id);
         setNotifications((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
         setUnreadCount((prev) => Math.max(0, prev - 1));
-      } catch (error) {
-        console.error(error);
+      } catch {
+        // Ignore transient mark-read failures
       }
     }
 
@@ -125,8 +125,8 @@ export function NotificationBell() {
       await notificationsApi.markAllRead();
       setNotifications((prev) => prev.map((item) => ({ ...item, is_read: true })));
       setUnreadCount(0);
-    } catch (error) {
-      console.error(error);
+    } catch {
+      // Ignore transient mark-all-read failures
     }
   };
 

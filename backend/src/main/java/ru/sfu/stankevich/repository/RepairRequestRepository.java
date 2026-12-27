@@ -1,5 +1,6 @@
 package ru.sfu.stankevich.repository;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -10,6 +11,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.sfu.stankevich.domain.RepairRequest;
@@ -23,6 +25,10 @@ public interface RepairRequestRepository
 
     @EntityGraph(attributePaths = {"client", "machine", "assignedTo"})
     Optional<RepairRequest> findWithRelationsById(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM RepairRequest r WHERE r.id = :id")
+    Optional<RepairRequest> findByIdForUpdate(@Param("id") UUID id);
 
     @Query(
             """
@@ -50,7 +56,8 @@ public interface RepairRequestRepository
             @Param("from") Instant from,
             @Param("to") Instant to,
             @Param("clientId") UUID clientId,
-            @Param("assignedTo") UUID assignedTo);
+            @Param("assignedTo") UUID assignedTo,
+            Pageable pageable);
 
     @Query(
             """

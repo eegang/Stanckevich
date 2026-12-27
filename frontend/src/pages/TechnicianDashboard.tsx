@@ -25,9 +25,8 @@ export default function TechnicianDashboard() {
     setLoadError("");
     try {
       const [statsResponse, requestsResponse] = await Promise.all([
-        requestsApi.getStats({ filter_id: user.id, filter_type: "technician" }),
+        requestsApi.getStats(),
         requestsApi.getAll({
-          assigned_to: user.id,
           page: 1,
           limit: 10,
           sort: "created_at",
@@ -37,7 +36,6 @@ export default function TechnicianDashboard() {
       setStats(statsResponse);
       setRequests(requestsResponse.data);
     } catch (error) {
-      console.error(error);
       setLoadError(extractApiError(error, "Не удалось загрузить данные дашборда"));
     } finally {
       setLoading(false);
