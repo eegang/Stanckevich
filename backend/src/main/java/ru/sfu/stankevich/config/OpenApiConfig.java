@@ -7,13 +7,16 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import ru.sfu.stankevich.security.AuthCookieService;
 
 @Configuration
 public class OpenApiConfig {
 
+    static final String COOKIE_AUTH_SCHEME = "cookieAuth";
+    static final String CSRF_TOKEN_SCHEME = "csrfToken";
+
     @Bean
     public OpenAPI stankevichOpenApi() {
-        String schemeName = "bearerAuth";
         return new OpenAPI()
                 .info(
                         new Info()
@@ -22,15 +25,33 @@ public class OpenApiConfig {
                                         "REST API информационной системы учёта и ремонта "
                                                 + "станочного оборудования «Stankevich»")
                                 .version("0.2.0"))
-                .addSecurityItem(new SecurityRequirement().addList(schemeName))
+                .addSecurityItem(
+                        new SecurityRequirement()
+                                .addList(COOKIE_AUTH_SCHEME)
+                                .addList(CSRF_TOKEN_SCHEME))
                 .components(
                         new Components()
                                 .addSecuritySchemes(
-                                        schemeName,
+                                        COOKIE_AUTH_SCHEME,
                                         new SecurityScheme()
-                                                .name(schemeName)
-                                                .type(SecurityScheme.Type.HTTP)
-                                                .scheme("bearer")
-                                                .bearerFormat("JWT")));
+                                                .name(AuthCookieService.DEFAULT_SESSION_COOKIE_NAME)
+                                                .type(SecurityScheme.Type.APIKEY)
+                                                .in(SecurityScheme.In.COOKIE)
+                                                .description(
+                                                        "HttpOnly; SameSite=Strict cookie с"
+                                                                + " JWT-сессией (заголовок"
+                                                                + " Authorization не"
+                                                                + " поддерживается)"))
+                                .addSecuritySchemes(
+                                        CSRF_TOKEN_SCHEME,
+                                        new SecurityScheme()
+                                                .name(AuthCookieService.XSRF_HEADER_NAME)
+                                                .type(SecurityScheme.Type.APIKEY)
+                                                .in(SecurityScheme.In.HEADER)
+                                                .description(
+                                                        "Double-submit CSRF-токен, совпадающий со"
+                                                                + " значением cookie XSRF-TOKEN"
+                                                                + " (обязателен для"
+                                                                + " POST/PUT/PATCH/DELETE)")));
     }
 }

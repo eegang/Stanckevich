@@ -55,7 +55,7 @@ run_psql() {
     local db="$2"
     shift 2
     if use_docker_pg; then
-        docker exec -e PGPASSWORD="${PGPASSWORD}" "${BACKUP_CONTAINER}" \
+        docker exec -e PGPASSWORD "${BACKUP_CONTAINER}" \
             psql -U "${user}" -d "${db}" "$@"
     else
         psql -h "${PGHOST}" -p "${PGPORT}" -U "${user}" -d "${db}" "$@"
@@ -65,7 +65,7 @@ run_psql() {
 run_pg_restore() {
     local dump_file="$1"
     if use_docker_pg; then
-        docker exec -i -e PGPASSWORD="${PGPASSWORD}" "${BACKUP_CONTAINER}" \
+        docker exec -i -e PGPASSWORD "${BACKUP_CONTAINER}" \
             pg_restore -U "${PGUSER}" -d "${TARGET_DB}" --no-owner --role="${PGUSER}" < "${dump_file}"
     else
         pg_restore -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${TARGET_DB}" --no-owner --role="${PGUSER}" "${dump_file}"
@@ -144,6 +144,7 @@ UNION ALL SELECT 'attachments', count(*) FROM attachments
 UNION ALL SELECT 'audit_logs', count(*) FROM audit_logs
 UNION ALL SELECT 'notifications', count(*) FROM notifications
 UNION ALL SELECT 'idempotency_keys', count(*) FROM idempotency_keys
+UNION ALL SELECT 'user_audit_logs', count(*) FROM user_audit_logs
 ORDER BY tbl;
 "
 

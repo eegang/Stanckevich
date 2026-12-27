@@ -29,7 +29,7 @@
   ```bash
   docker compose up -d --build
   ```
-  В Docker Compose порт backend `8080` закрыт снаружи (`expose: ["8080"]`) — весь трафик (SPA и REST API) проходит через Nginx на `http://localhost:5173`. Проверка состояния сервиса: `GET http://localhost:5173/api/health` (`{"status":"ok","database":"connected"}`). Swagger UI отключён по умолчанию (включается только в `dev`-профиле или при `SPRINGDOC_ENABLED=true`).
+  В Docker Compose порт backend `8080` закрыт снаружи (`expose: ["8080"]`) — весь трафик (SPA и REST API) проходит через Nginx на `http://localhost:5173`. За внешним TLS-терминатором Nginx сохраняет заголовок `X-Forwarded-Proto: https` (либо укажите `CORS_ALLOWED_ORIGINS=https://<prod-domain>` в `.env`), чтобы проверки same-origin CSRF проходили корректно. Проверка состояния сервиса: `GET http://localhost:5173/api/health` (`{"status":"ok","database":"connected"}`). Swagger UI отключён по умолчанию (включается только в `dev`-профиле или при `SPRINGDOC_ENABLED=true`).
 - **Backend (Spring Boot, локальный запуск в режиме разработки на Java 21):**
   ```bash
   npm run dev:backend

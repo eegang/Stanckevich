@@ -71,8 +71,8 @@ export class AuthApiAdapter {
     return this.http.post<AuthResponse>("/auth/register", data);
   }
 
-  getMe(): Promise<User> {
-    return this.http.get<User>("/auth/me");
+  getMe(config?: AxiosRequestConfig): Promise<User> {
+    return this.http.get<User>("/auth/me", config);
   }
 
   logout(): Promise<void> {

@@ -60,20 +60,39 @@ export function attachCsrfHeader(
   return config;
 }
 
+export interface SessionAwareRequestConfig extends InternalAxiosRequestConfig {
+  _sessionEpoch?: number;
+}
+
+export function captureSessionEpoch(config: InternalAxiosRequestConfig): SessionAwareRequestConfig {
+  const sessionConfig = config as SessionAwareRequestConfig;
+  if (sessionConfig._sessionEpoch === undefined) {
+    sessionConfig._sessionEpoch = useAuth.getState().sessionEpoch;
+  }
+  return sessionConfig;
+}
+
 function triggerRoleRecheck(): void {
   if (roleRecheckInFlight || !useAuth.getState().isAuthenticated) {
     return;
   }
   roleRecheckInFlight = true;
+  const capturedEpoch = useAuth.getState().sessionEpoch;
   void api
     .get<User>("/auth/me")
     .then((response) => {
+      if (capturedEpoch !== useAuth.getState().sessionEpoch) {
+        return;
+      }
       const currentUser = useAuth.getState().user;
       if (JSON.stringify(response.data) !== JSON.stringify(currentUser)) {
         useAuth.getState().setUser(response.data);
       }
     })
     .catch((recheckError: unknown) => {
+      if (axios.isCancel(recheckError) || capturedEpoch !== useAuth.getState().sessionEpoch) {
+        return;
+      }
       const status =
         typeof recheckError === "object" && recheckError !== null && "response" in recheckError
           ? (recheckError as { response?: { status?: number } }).response?.status
@@ -88,8 +107,22 @@ function triggerRoleRecheck(): void {
 }
 
 export function handleApiResponseError(error: AxiosError): Promise<never> {
+  if (axios.isCancel(error) || error.code === "ERR_CANCELED") {
+    return Promise.reject(error);
+  }
+
   const status = error.response?.status;
-  const requestUrl = error.config?.url;
+  const requestConfig = error.config as SessionAwareRequestConfig | undefined;
+  const requestUrl = requestConfig?.url;
+  const requestEpoch = requestConfig?._sessionEpoch;
+
+  if (
+    requestEpoch !== undefined &&
+    requestEpoch !== useAuth.getState().sessionEpoch &&
+    (status === 401 || status === 403)
+  ) {
+    return Promise.reject(error);
+  }
 
   if (status === 401 && !isAuthEndpoint(requestUrl)) {
     if (isSessionCheckEndpoint(requestUrl)) {
@@ -113,7 +146,9 @@ export function handleApiResponseError(error: AxiosError): Promise<never> {
   return Promise.reject(error);
 }
 
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => attachCsrfHeader(config));
+api.interceptors.request.use((config: InternalAxiosRequestConfig) =>
+  attachCsrfHeader(captureSessionEpoch(config))
+);
 
 api.interceptors.response.use((response: AxiosResponse) => response, handleApiResponseError);
 

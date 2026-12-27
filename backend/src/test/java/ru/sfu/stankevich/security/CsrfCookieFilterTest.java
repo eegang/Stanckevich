@@ -107,6 +107,36 @@ class CsrfCookieFilterTest {
     }
 
     @Test
+    void allowsLoginAndAuthenticatedMutationBehindExternalTlsProxyWithEmptyCors() throws Exception {
+        CsrfCookieFilter filter = new CsrfCookieFilter(true, true, List.of(), objectMapper);
+
+        MockHttpServletRequest loginReq = mutatingRequest("POST", "/auth/login");
+        loginReq.setScheme("http");
+        loginReq.addHeader(HttpHeaders.HOST, "app.example.com");
+        loginReq.addHeader("X-Forwarded-Proto", "https");
+        loginReq.addHeader(HttpHeaders.ORIGIN, "https://app.example.com");
+        MockHttpServletResponse loginRes = new MockHttpServletResponse();
+        MockFilterChain loginChain = new MockFilterChain();
+        filter.doFilter(loginReq, loginRes, loginChain);
+        assertThat(loginRes.getStatus()).isEqualTo(200);
+        assertThat(loginChain.getRequest()).isNotNull();
+
+        authenticate();
+        MockHttpServletRequest mutationReq = mutatingRequest("POST", "/requests");
+        mutationReq.setScheme("http");
+        mutationReq.addHeader(HttpHeaders.HOST, "app.example.com");
+        mutationReq.addHeader("X-Forwarded-Proto", "HTTPS, http");
+        mutationReq.addHeader(HttpHeaders.ORIGIN, "https://app.example.com:443");
+        mutationReq.setCookies(new Cookie(AuthCookieService.XSRF_COOKIE_NAME, "tls-csrf-token"));
+        mutationReq.addHeader(AuthCookieService.XSRF_HEADER_NAME, "tls-csrf-token");
+        MockHttpServletResponse mutationRes = new MockHttpServletResponse();
+        MockFilterChain mutationChain = new MockFilterChain();
+        filter.doFilter(mutationReq, mutationRes, mutationChain);
+        assertThat(mutationRes.getStatus()).isEqualTo(200);
+        assertThat(mutationChain.getRequest()).isNotNull();
+    }
+
+    @Test
     void letsUnauthenticatedProtectedMutationPassToSpringSecurityFor401() throws Exception {
         CsrfCookieFilter filter = new CsrfCookieFilter(true, false, List.of(), objectMapper);
 

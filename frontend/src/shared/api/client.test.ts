@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import api, {
   attachCsrfHeader,
+  captureSessionEpoch,
   getCookieValue,
   handleApiResponseError,
   isAuthEndpoint,
   isMutatingMethod,
   isSessionCheckEndpoint,
+  type SessionAwareRequestConfig,
 } from "./client";
 import { useAuth } from "../../features/auth/model/auth";
 import type { User } from "../types";
@@ -44,6 +46,7 @@ describe("API client cookie-only auth, CSRF, and 401/403 handling", () => {
   const originalLocation = window.location;
 
   beforeEach(() => {
+    useAuth.setState({ user: null, isAuthenticated: false, authReady: false, sessionEpoch: 0 });
     useAuth.getState().login(managerUser);
     document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
     Object.defineProperty(window, "location", {
@@ -55,7 +58,7 @@ describe("API client cookie-only auth, CSRF, and 401/403 handling", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    useAuth.setState({ user: null, isAuthenticated: false, authReady: false });
+    useAuth.setState({ user: null, isAuthenticated: false, authReady: false, sessionEpoch: 0 });
     Object.defineProperty(window, "location", {
       configurable: true,
       writable: true,
@@ -189,6 +192,78 @@ describe("API client cookie-only auth, CSRF, and 401/403 handling", () => {
   it("does not logout on 500 server errors", async () => {
     const serverErr = makeAxiosError(500, "/requests");
     await expect(handleApiResponseError(serverErr)).rejects.toBe(serverErr);
+    expect(useAuth.getState().isAuthenticated).toBe(true);
+    expect(window.location.href).toBe("http://localhost/manager/dashboard");
+  });
+
+  it("ignores canceled/aborted requests without logging out", async () => {
+    const canceledErr = {
+      isAxiosError: true,
+      name: "CanceledError",
+      code: "ERR_CANCELED",
+      message: "canceled",
+      toJSON: () => ({}),
+      config: { url: "/auth/me", headers: {} } as InternalAxiosRequestConfig,
+    } as AxiosError;
+
+    await expect(handleApiResponseError(canceledErr)).rejects.toBe(canceledErr);
+    expect(useAuth.getState().isAuthenticated).toBe(true);
+    expect(window.location.href).toBe("http://localhost/manager/dashboard");
+  });
+
+  it("captures sessionEpoch and ignores stale /auth/me 401 after a fresh login", async () => {
+    // Simulate startup unauthenticated state when GET /auth/me is dispatched
+    useAuth.setState({ user: null, isAuthenticated: false, authReady: false, sessionEpoch: 0 });
+    const startupConfig = captureSessionEpoch({
+      url: "/auth/me",
+      method: "get",
+      headers: {},
+    } as InternalAxiosRequestConfig);
+    expect(startupConfig._sessionEpoch).toBe(0);
+
+    // Existing epoch is preserved if captureSessionEpoch runs again
+    useAuth.getState().login(managerUser);
+    expect(useAuth.getState().sessionEpoch).toBe(1);
+    expect(captureSessionEpoch(startupConfig)._sessionEpoch).toBe(0);
+
+    // Now the stale startup GET /auth/me resolves with 401 after login completed
+    const staleMeErr: AxiosError = {
+      ...makeAxiosError(401, "/auth/me"),
+      config: startupConfig as SessionAwareRequestConfig,
+    };
+
+    await expect(handleApiResponseError(staleMeErr)).rejects.toBe(staleMeErr);
+    expect(useAuth.getState().isAuthenticated).toBe(true);
+    expect(useAuth.getState().user?.email).toBe("manager@test.com");
+    expect(window.location.href).toBe("http://localhost/manager/dashboard");
+
+    // Stale 403 from an earlier epoch also does not trigger /auth/me recheck
+    const getSpy = vi.spyOn(api, "get");
+    const staleForbiddenErr: AxiosError = {
+      ...makeAxiosError(403, "/users"),
+      config: startupConfig as SessionAwareRequestConfig,
+    };
+    await expect(handleApiResponseError(staleForbiddenErr)).rejects.toBe(staleForbiddenErr);
+    expect(getSpy).not.toHaveBeenCalled();
+  });
+
+  it("ignores stale protected 401 from a previous sessionEpoch without redirecting", async () => {
+    const staleConfig = captureSessionEpoch({
+      url: "/requests",
+      method: "get",
+      headers: {},
+    } as InternalAxiosRequestConfig);
+
+    // User logs out and signs back in with a new session
+    useAuth.getState().logout();
+    useAuth.getState().login(managerUser);
+
+    const staleReqErr: AxiosError = {
+      ...makeAxiosError(401, "/requests"),
+      config: staleConfig,
+    };
+
+    await expect(handleApiResponseError(staleReqErr)).rejects.toBe(staleReqErr);
     expect(useAuth.getState().isAuthenticated).toBe(true);
     expect(window.location.href).toBe("http://localhost/manager/dashboard");
   });

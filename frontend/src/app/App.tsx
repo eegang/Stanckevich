@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { authApi } from "../services/api";
 import { useAuth } from "../features/auth/model/auth";
@@ -53,24 +53,51 @@ function RoleLayoutRoute({ allowedRole }: { allowedRole: Role }) {
 }
 
 function SessionBootstrap() {
+  const isAuthenticated = useAuth((state) => state.isAuthenticated);
+  const controllerRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
+    if (isAuthenticated && controllerRef.current) {
+      controllerRef.current.abort();
+      controllerRef.current = null;
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    const state = useAuth.getState();
+    if (state.authReady || state.isAuthenticated) {
+      return;
+    }
+
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const capturedEpoch = state.sessionEpoch;
     let cancelled = false;
 
     authApi
-      .getMe()
+      .getMe({ signal: controller.signal })
       .then((me) => {
-        if (!cancelled) {
+        if (!cancelled && capturedEpoch === useAuth.getState().sessionEpoch) {
           useAuth.getState().login(me);
         }
       })
       .catch(() => {
-        if (!cancelled && !useAuth.getState().authReady) {
+        if (!cancelled && capturedEpoch === useAuth.getState().sessionEpoch) {
           useAuth.getState().logout();
+        }
+      })
+      .finally(() => {
+        if (controllerRef.current === controller) {
+          controllerRef.current = null;
         }
       });
 
     return () => {
       cancelled = true;
+      controller.abort();
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+      }
     };
   }, []);
 
