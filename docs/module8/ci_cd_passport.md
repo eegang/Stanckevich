@@ -20,8 +20,9 @@
 1. **`build`** — компиляция backend (`./backend/mvnw -f backend/pom.xml -B compile test-compile`) и сборка frontend (`npm ci`, `npm --prefix frontend ci`, `npm --prefix frontend run build`).
 2. **`static-analysis`** (`needs: [build]`) — Spotless, Checkstyle, SpotBugs, Prettier, ESLint (`--max-warnings=0`) и Redocly OpenAPI lint (`docs/api/openapi.yaml`).
 3. **`test`** (`needs: [build]`) — модульные тесты JUnit 5 с отчётом JaCoCo и Vitest с покрытием (`coverage:frontend`), загрузка отчётов в артефакты.
-4. **`docker-build`** (`needs: [static-analysis, test]`) — сборка Docker-образов backend (корневой multi-stage `Dockerfile`) и frontend (`frontend/Dockerfile`) с кэшированием слоёв Buildx.
-5. **`publish`** (`needs: [docker-build]`) — аутентификация в `ghcr.io` через встроенный секрет `${{ secrets.GITHUB_TOKEN }}` (`permissions: packages: write`) и публикация образа `ghcr.io/eegang/stanckevich` (`pr-<num>`, `sha-<short>`, `latest` для `main`).
+4. **`integration-test`** (`needs: [build]`, параллельно с `static-analysis` и `test`) — интеграционные тесты `ApiContractIntegrationTest` и `StankevichApplicationTests` на Testcontainers (PostgreSQL), затем валидация `docker compose config`, подъём живого стека Compose и прогон коллекции Bruno (`npm run test:api`).
+5. **`docker-build`** (`needs: [static-analysis, test, integration-test]`) — сборка Docker-образов backend (корневой multi-stage `Dockerfile`) и frontend (`frontend/Dockerfile`) с кэшированием слоёв Buildx.
+6. **`publish`** (`needs: [docker-build]`) — аутентификация в `ghcr.io` через встроенный секрет `${{ secrets.GITHUB_TOKEN }}` (`permissions: packages: write`) и публикация образа `ghcr.io/eegang/stanckevich` (`pr-<num>`, `sha-<short>`, `latest` для `main`).
 
 Секреты (токены реестра и пароли БД) **не хранятся** в файле конфигурации конвейера и не попадают в Docker-образ.
 
@@ -29,13 +30,13 @@
 
 ## 3. Защита основной ветки `main`
 
-Для автоматического запрета слияния при упавших проверках настроена спецификация защиты ветки `main` (обязательные статусы: `build`, `static-analysis`, `test`, `docker-build`, режим `strict: true`):
+Для автоматического запрета слияния при упавших проверках настроена спецификация защиты ветки `main` (обязательные статусы: `build`, `static-analysis`, `test`, `integration-test`, `docker-build`, режим `strict: true`):
 
 ```json
 {
   "required_status_checks": {
     "strict": true,
-    "contexts": ["build", "static-analysis", "test", "docker-build"]
+    "contexts": ["build", "static-analysis", "test", "integration-test", "docker-build"]
   },
   "enforce_admins": true,
   "required_pull_request_reviews": null,

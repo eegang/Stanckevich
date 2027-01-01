@@ -31,7 +31,11 @@
 1. `V001__create_tables.sql` — создание таблиц и типов данных;
 2. `V002__add_constraints.sql` — первичные/внешние ключи (`RESTRICT`/`CASCADE`/`SET NULL`), `UNIQUE` и `CHECK`;
 3. `V004__add_indexes_and_comments.sql` — целевые индексы и метаданные `COMMENT ON` (демо-данные вынесены из Flyway в `@Profile({"dev", "test"})` `DevSeedRunner`, чтобы не ломать валидацию при переключении профилей);
-4. `V005__version_and_idempotency.sql` — колонка оптимистичной блокировки `version` и таблица идемпотентности `idempotency_keys`.
+4. `V005__version_and_idempotency.sql` — колонка оптимистичной блокировки `version` в `repair_requests` и таблица идемпотентности `idempotency_keys`;
+5. `V006__token_version_and_user_audit.sql` — колонка `users.token_version` для отзыва сессий и журнал `user_audit_logs` (см. [ADR-007](007_cookie_session_csrf.md));
+6. `V007__hardening_indexes_version_and_deletion_audit.sql` — оптимистичная блокировка `users.version`, неизменяемый журнал `system_audit_logs`, триграммные GIN-индексы `pg_trgm` для поиска.
+
+Нумерация версий непрерывна, кроме пропущенной `V003`: сид демо-данных изначально планировался как миграция, но был вынесен в `DevSeedRunner` (`@Profile({"dev", "test"})`), чтобы не попадать в промышленную базу.
 
 ## Последствия
 

@@ -3,6 +3,31 @@
 Все значимые изменения проекта «Stankevich» фиксируются в данном файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), а версионирование следует принципам [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.3.0] - 2026-12-27
+
+Модули 5–8 (миграции и резервное копирование, контракт OpenAPI + Bruno, UI/UX, Docker и CI/CD) и комплексное усиление безопасности по итогам аудита и нескольких раундов код-ревью.
+
+### Added
+
+- **Контракт API 2.0.0** ([`docs/api/openapi.yaml`](docs/api/openapi.yaml), [`docs/api/changelog.md`](docs/api/changelog.md)): 33 операции, валидация Redocly, mock-сервер Prism, коллекция Bruno `tests/api/` (18 запросов: успешные сценарии, ошибки 400/404/422, auth/RBAC 401/403, logout, отозванная сессия).
+- **Идемпотентность и отчётность:** заголовок `Idempotency-Key` для `POST /requests`, отчёт за период `GET /requests/report` с выгрузкой CSV, загрузка техников `GET /requests/workload`, исходящие webhook (`afterCommit`, HMAC-SHA256 при заданном `WEBHOOK_SECRET`).
+- **Управление пользователями:** `POST /users`, `PATCH /users/{id}` (оптимистичная блокировка, защита последнего менеджера), `POST /users/{id}/reset-password`, журнал `user_audit_logs` (`GET /users/audit`), неизменяемый журнал удалений `system_audit_logs`.
+- **Миграции `V005`–`V007`:** оптимистичная блокировка `repair_requests` и `users`, таблица `idempotency_keys`, `users.token_version`, триграммные GIN-индексы `pg_trgm`.
+- **Frontend:** 11 экранов для ролей `client` / `manager` / `technician`, `StatusBadge` с иконками и `aria-label`, скелетоны загрузки, обработка ошибок RFC 9457 с переводом на русский, `NotificationBell`, CSV-отчёт менеджера.
+- **Docker и CI/CD:** корневой multi-stage `Dockerfile`, `docker-compose.yml` из трёх контейнеров с hardening (`no-new-privileges`, `cap_drop: ALL`, `read_only`, лимиты памяти и PID), GitHub Actions `build → static-analysis / test / integration-test → docker-build → publish` (GHCR), Trivy.
+- **Резервное копирование:** `scripts/backup_full.sh`, `backup_daily.sh`, `restore_verify.sh` (правило 3-2-1, RPO ≤ 24 ч, RTO ≤ 5 мин).
+
+### Changed
+
+- **Аутентификация — HttpOnly-cookie вместо `Authorization: Bearer`** ([ADR-007](docs/adr/007_cookie_session_csrf.md)): JWT в cookie `stankevich_session` (`__Host-` в prod), CSRF через `XSRF-TOKEN` / `X-XSRF-TOKEN`, отзыв сессий через `token_version`.
+- Единая парольная политика `@StrongPassword`: от 12 символов, до 72 байт UTF-8, минимум 3 класса символов, без словарных паролей; BCrypt cost 12. Демо-аккаунты профиля `dev` используют пароль `Stankevich2026!`.
+- Порт backend `8080` и PostgreSQL `5432` не публикуются наружу; SPA и API доступны через Nginx на `127.0.0.1:5173`. В профиле `prod` демо-аккаунты не создаются — первичный менеджер задаётся через `BOOTSTRAP_MANAGER_EMAIL` / `BOOTSTRAP_MANAGER_PASSWORD`.
+- Rate limiting на `/auth/*` и мутирующие запросы API, проверка `Origin` в CSRF-фильтре, блокировка приватных IP и требование HTTPS для webhook.
+
+### Security
+
+- Исправлены замечания аудита P0–P3, S1–S14, H1–H5, M1–M6, L1–L4: cookie-only JWT, CSRF, CSP, закрытый порт `8080`, гонка в `GET /auth/me`, сохранение `X-Forwarded-Proto` за прокси, защита webhook от SSRF, усиление скриптов резервного копирования.
+
 ## [0.2.0] - 2026-12-01
 
 Миграция серверной части ИС «Stankevich» с Python (FastAPI) на **Java 21 + Spring Boot 3.4.5**, нормализация схемы БД до 3НФ через Flyway и исправление замечаний по безопасности и бизнес-логике.
